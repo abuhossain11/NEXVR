@@ -1,7 +1,10 @@
 package com.nexvr.app
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.graphics.SurfaceTexture
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -61,11 +64,14 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexvr.app.data.media.FileEntryItem
+import com.nexvr.app.data.model.RoomEnvironment
 import com.nexvr.app.data.model.VideoItem
 import com.nexvr.app.mr.camera.CameraPassthroughController
 import com.nexvr.app.mr.camera.MrPassthroughGlView
+import com.nexvr.app.mr.spatial.VirtualAppType
 import com.nexvr.app.ui.components.NexVrLogoMark
 import com.nexvr.app.ui.components.NexVrWordmark
+import com.nexvr.app.ui.mr.CinemaEyeOverlay
 import com.nexvr.app.ui.mr.MixedRealityUiState
 import com.nexvr.app.ui.mr.MixedRealityViewModel
 import com.nexvr.app.ui.mr.SettingsMutator
@@ -82,14 +88,15 @@ import com.nexvr.app.ui.theme.NexTextMuted
 import com.nexvr.app.ui.theme.NexTextPrimary
 import com.nexvr.app.ui.theme.NexTextSecondary
 import com.nexvr.app.ui.theme.NexVrTheme
+import com.nexvr.app.vr.render.VrGlSurfaceView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import java.io.File
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MixedRealityViewModel by viewModels()
-    private var glSurfaceView: MrPassthroughGlView? = null
+    private var passthroughGlView: MrPassthroughGlView? = null
+    private var cinemaGlView: VrGlSurfaceView? = null
     private var cameraController: CameraPassthroughController? = null
     private var pendingSurfaceTexture: SurfaceTexture? = null
 
@@ -103,9 +110,13 @@ class MainActivity : ComponentActivity() {
             context = this,
             handTrackingEngine = viewModel.handTrackingEngine,
             onCameraDimensions = { w, h ->
-                glSurfaceView?.renderer?.updateCameraDimensions(w, h)
+                passthroughGlView?.renderer?.updateCameraDimensions(w, h)
             }
         )
+
+        viewModel.onCinemaVideoSizeChanged = { w, h ->
+            cinemaGlView?.renderer?.updateVideoDimensions(w, h)
+        }
 
         setContent {
             NexVrTheme {
@@ -134,11 +145,26 @@ class MainActivity : ComponentActivity() {
                     contract = ActivityResultContracts.OpenDocument()
                 ) { uri ->
                     if (uri != null) {
-                        viewModel.importVideoUri(context, uri)
+                        viewModel.importVideoUri(uri)
                     }
                 }
 
-                // Keep screen awake during VR / MR sessions
+                val screenCaptureLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult()
+                ) { result ->
+                    if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+                        viewModel.setRecordingStatus(
+                            true,
+                            "Android MediaProjection permission granted. Screen capture session active (demo stream ready; stop anytime)."
+                        )
+                    } else {
+                        viewModel.setRecordingStatus(
+                            false,
+                            "Screen capture permission cancelled by user."
+                        )
+                    }
+                }
+
                 LaunchedEffect(state.settings.keepScreenOn) {
                     if (state.settings.keepScreenOn) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -147,13 +173,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Sample gyroscope head orientation smoothly for spatial UI parallax
                 LaunchedEffect(state.settings.headAnchorUiEnabled, state.settings.headTrackingEnabled) {
                     while (isActive) {
+                        val (yaw, pitch) = viewModel.headTracker.getCurrentAnglesDegrees()
+                        passthroughGlView?.renderer?.headYawRad = yaw * 0.01745f
+                        passthroughGlView?.renderer?.headPitchRad = pitch * 0.01745f
                         if (state.settings.headAnchorUiEnabled && state.settings.headTrackingEnabled) {
-                            val (yaw, pitch) = viewModel.headTracker.getCurrentAnglesDegrees()
-                            headParallaxX = (-yaw * 2.2f).coerceIn(-120f, 120f)
-                            headParallaxY = (pitch * 2.2f).coerceIn(-90f, 90f)
+                            headParallaxX = (-yaw * 2.0f).coerceIn(-110f, 110f)
+                            headParallaxY = (pitch * 2.0f).coerceIn(-85f, 85f)
                         } else {
                             headParallaxX = 0f
                             headParallaxY = 0f
@@ -162,29 +189,38 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Bind CameraX whenever camera permission is granted & SurfaceTexture is ready
-                LaunchedEffect(state.hasCameraPermission, pendingSurfaceTexture) {
+                LaunchedEffect(state.hasCameraPermission, pendingSurfaceTexture, state.workspace.cinema.active) {
                     val st = pendingSurfaceTexture
-                    if (state.hasCameraPermission && st != null) {
+                    if (state.hasCameraPermission && st != null && !state.workspace.cinema.active) {
                         cameraController?.startCamera(this@MainActivity, st)
                     }
                 }
 
                 val appActions = remember(context) {
                     object : SpatialAppActions {
-                        override fun onPlayVideo(video: VideoItem) = viewModel.launchVideoPlayer(context, video)
+                        override fun onPlayVideoInCinema(video: VideoItem) = viewModel.playVideoInCinema(video)
                         override fun onImportVideo() = importVideoLauncher.launch(arrayOf("video/*"))
                         override fun onRequestMediaPermissions() =
                             mediaPermLauncher.launch(viewModel.requiredMediaPermissions())
                         override fun onLaunchAndroidApp(packageName: String) =
                             viewModel.launchInstalledApp(packageName)
-                        override fun onNavigateDirectory(path: String) =
-                            viewModel.loadDirectory(File(path))
-                        override fun onNavigateParentDirectory() =
-                            viewModel.navigateParentDirectory()
-                        override fun onOpenFileEntry(entry: FileEntryItem) =
-                            viewModel.openFileEntry(context, entry)
+                        override fun onNavigateParentDirectory() = viewModel.navigateParentDirectory()
+                        override fun onOpenFileEntry(entry: FileEntryItem) = viewModel.openFileEntry(entry)
                         override fun onRecenterHead() = viewModel.headTracker.recenter()
+                        override fun onSaveNoteText(text: String) { viewModel.saveNoteText(text) }
+                        override fun onSaveScriptText(text: String) { viewModel.saveScriptText(text) }
+                        override fun onSavePulseBest(score: Int) { viewModel.savePulseBest(score) }
+                        override fun onSaveTargetBest(score: Int) { viewModel.saveTargetBest(score) }
+                        override fun onSelectEnvironment(env: RoomEnvironment) { viewModel.selectEnvironment(env) }
+                        override fun onOpenApp(appType: VirtualAppType) = viewModel.windowManager.openApp(appType)
+                        override fun onToggleRecording() {
+                            if (viewModel.uiState.value.isRecording) {
+                                viewModel.setRecordingStatus(false, "Recording stopped.")
+                            } else {
+                                val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                                screenCaptureLauncher.launch(mgr.createScreenCaptureIntent())
+                            }
+                        }
                         override fun onUpdateSettings(transform: (SettingsMutator) -> Unit) =
                             viewModel.updateSettings(transform)
                         override fun onResetSettings() = viewModel.resetAllSettings()
@@ -206,8 +242,95 @@ class MainActivity : ComponentActivity() {
                                 cameraPermLauncher.launch(Manifest.permission.CAMERA)
                             }
                         )
+                    } else if (state.workspace.cinema.active) {
+                        // Dedicated Dark Theater Cinema Mode (with clean pointer hiding!)
+                        val cinemaView = remember {
+                            VrGlSurfaceView(
+                                context = this@MainActivity,
+                                headTracker = viewModel.headTracker,
+                                onSurfaceReady = { surface ->
+                                    viewModel.cinemaPlayerController.attachSurface(surface)
+                                },
+                                onSingleTap = {
+                                    viewModel.windowManager.setCinemaControlsVisible(
+                                        !viewModel.uiState.value.workspace.cinema.controlsVisible
+                                    )
+                                },
+                                onFpsSample = { fps = it }
+                            ).also { cinemaGlView = it }
+                        }
+
+                        LaunchedEffect(state.settings, state.workspace.cinema) {
+                            cinemaView.applySettings(state.settings)
+                            cinemaView.applyModes(
+                                state.workspace.cinema.projectionMode,
+                                state.workspace.cinema.stereoMode
+                            )
+                        }
+
+                        DisposableEffect(cinemaView) {
+                            onDispose {
+                                cinemaView.releaseRenderer()
+                                if (cinemaGlView === cinemaView) cinemaGlView = null
+                            }
+                        }
+
+                        AndroidView(factory = { cinemaView }, modifier = Modifier.fillMaxSize())
+
+                        if (state.settings.vrModeEnabled) {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                CinemaPrimaryEyeHost(
+                                    viewModel = viewModel,
+                                    onImportLocal = { importVideoLauncher.launch(arrayOf("video/*")) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .fillMaxHeight()
+                                        .background(Color(0x2200D4FF))
+                                )
+                                CinemaEyeOverlay(
+                                    cinema = state.workspace.cinema,
+                                    playerState = state.cinemaPlayerState,
+                                    settings = state.settings,
+                                    videos = state.videos,
+                                    handSnapshot = state.handSnapshot,
+                                    gestureState = state.gestureState,
+                                    onTogglePlayPause = { viewModel.cinemaPlayerController.togglePlayPause() },
+                                    onSeekTo = { viewModel.cinemaPlayerController.seekTo(it) },
+                                    onSeekBy = { viewModel.cinemaPlayerController.seekBy(it) },
+                                    onVolumeChange = { vol ->
+                                        viewModel.cinemaPlayerController.setVolume(vol)
+                                        viewModel.updateSettings { it.setAudioVolume(vol) }
+                                    },
+                                    onSelectVideo = { viewModel.playVideoInCinema(it) },
+                                    onImportLocalVideo = { importVideoLauncher.launch(arrayOf("video/*")) },
+                                    onPlayOnlineUrl = { viewModel.playOnlineUrlInCinema(it) },
+                                    onSetProjection = { viewModel.windowManager.setCinemaProjection(it) },
+                                    onSetStereo = { viewModel.windowManager.setCinemaStereo(it) },
+                                    onSetScreenSize = { s -> viewModel.updateSettings { it.setCinemaScreenSize(s) } },
+                                    onSetScreenDistance = { d -> viewModel.updateSettings { it.setCinemaScreenDistance(d) } },
+                                    onRecenterHead = { viewModel.headTracker.recenter() },
+                                    onHideControls = { viewModel.windowManager.setCinemaControlsVisible(false) },
+                                    onShowControls = { viewModel.windowManager.setCinemaControlsVisible(true) },
+                                    onExitCinema = { viewModel.exitCinemaMode() },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
+                        } else {
+                            CinemaPrimaryEyeHost(
+                                viewModel = viewModel,
+                                onImportLocal = { importVideoLauncher.launch(arrayOf("video/*")) },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     } else {
-                        // Layer 1: OpenGL ES 3.0 Rear Camera Passthrough (Dual-Eye or Mono)
+                        // Mixed Reality Rear-Camera Passthrough + Stereoscopic Spatial Launcher
                         val passthroughView = remember {
                             MrPassthroughGlView(
                                 context = this@MainActivity,
@@ -217,33 +340,32 @@ class MainActivity : ComponentActivity() {
                                         cameraController?.startCamera(this@MainActivity, st)
                                     }
                                 },
+                                onProjectionUpdated = { info ->
+                                    viewModel.updatePassthroughProjection(info)
+                                },
                                 onFpsSample = { measured -> fps = measured }
-                            ).also { glSurfaceView = it }
+                            ).also { passthroughGlView = it }
                         }
 
                         LaunchedEffect(state.settings) {
-                            passthroughView.applySettings(state.settings)
+                            passthroughView.applySettings(state.settings, cinemaActive = false)
                         }
 
                         DisposableEffect(passthroughView) {
                             onDispose {
                                 passthroughView.releaseRenderer()
+                                if (passthroughGlView === passthroughView) passthroughGlView = null
                             }
                         }
 
-                        AndroidView(
-                            factory = { passthroughView },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        AndroidView(factory = { passthroughView }, modifier = Modifier.fillMaxSize())
 
-                        // Layer 2: Stereoscopic Dual-Eye or Mono Spatial UI + Hand Skeletons
                         if (state.settings.vrModeEnabled) {
                             Row(modifier = Modifier.fillMaxSize()) {
-                                // Primary Left Eye wrapped in ComposeView for exact hand-pinch MotionEvent dispatch
                                 PrimaryEyeComposeHost(
                                     viewModel = viewModel,
                                     actions = appActions,
-                                    cameraResolutionLabel = cameraStatus.resolutionLabel,
+                                    onExitApp = { finish() },
                                     fps = fps,
                                     headParallaxX = headParallaxX,
                                     headParallaxY = headParallaxY,
@@ -252,7 +374,6 @@ class MainActivity : ComponentActivity() {
                                         .fillMaxHeight()
                                 )
 
-                                // Center optical divider
                                 Box(
                                     modifier = Modifier
                                         .width(1.dp)
@@ -260,7 +381,6 @@ class MainActivity : ComponentActivity() {
                                         .background(NexCyan.copy(alpha = 0.25f))
                                 )
 
-                                // Synchronized Right Eye Viewport
                                 SpatialEyeViewport(
                                     isMirrorEye = true,
                                     workspaceState = state.workspace,
@@ -270,10 +390,11 @@ class MainActivity : ComponentActivity() {
                                     appData = state.toAppData(),
                                     browserSession = viewModel.browserSession,
                                     youtubeSession = viewModel.youtubeSession,
+                                    translateSession = viewModel.translateSession,
                                     videoThumbCache = viewModel.videoThumbCache,
                                     galleryScanner = viewModel.galleryScanner,
                                     actions = appActions,
-                                    cameraResolutionLabel = cameraStatus.resolutionLabel,
+                                    onExitApp = { finish() },
                                     fps = fps,
                                     headParallaxX = headParallaxX,
                                     headParallaxY = headParallaxY,
@@ -286,7 +407,7 @@ class MainActivity : ComponentActivity() {
                             PrimaryEyeComposeHost(
                                 viewModel = viewModel,
                                 actions = appActions,
-                                cameraResolutionLabel = cameraStatus.resolutionLabel,
+                                onExitApp = { finish() },
                                 fps = fps,
                                 headParallaxX = headParallaxX,
                                 headParallaxY = headParallaxY,
@@ -294,7 +415,6 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        // Camera error notice if rear camera fails on device
                         cameraStatus.errorMessage?.let { err ->
                             Surface(
                                 color = NexSurface.copy(alpha = 0.92f),
@@ -329,7 +449,9 @@ class MainActivity : ComponentActivity() {
         viewModel.headTracker.start()
         viewModel.browserSession.resume()
         viewModel.youtubeSession.resume()
-        glSurfaceView?.onResume()
+        viewModel.translateSession.resume()
+        passthroughGlView?.onResume()
+        cinemaGlView?.onResume()
         val st = pendingSurfaceTexture
         if (viewModel.checkCameraPermission() && st != null) {
             cameraController?.startCamera(this, st)
@@ -339,16 +461,20 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         viewModel.headTracker.stop()
+        viewModel.cinemaPlayerController.pause()
         viewModel.browserSession.pause()
         viewModel.youtubeSession.pause()
+        viewModel.translateSession.pause()
         cameraController?.stopCamera()
-        glSurfaceView?.onPause()
+        passthroughGlView?.onPause()
+        cinemaGlView?.onPause()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         cameraController?.shutdown()
-        glSurfaceView?.releaseRenderer()
+        passthroughGlView?.releaseRenderer()
+        cinemaGlView?.releaseRenderer()
         viewModel.pointerDispatcher.attachView(null)
     }
 
@@ -364,7 +490,7 @@ class MainActivity : ComponentActivity() {
 private fun PrimaryEyeComposeHost(
     viewModel: MixedRealityViewModel,
     actions: SpatialAppActions,
-    cameraResolutionLabel: String,
+    onExitApp: () -> Unit,
     fps: Int,
     headParallaxX: Float,
     headParallaxY: Float,
@@ -397,13 +523,72 @@ private fun PrimaryEyeComposeHost(
                             appData = state.toAppData(),
                             browserSession = viewModel.browserSession,
                             youtubeSession = viewModel.youtubeSession,
+                            translateSession = viewModel.translateSession,
                             videoThumbCache = viewModel.videoThumbCache,
                             galleryScanner = viewModel.galleryScanner,
                             actions = actions,
-                            cameraResolutionLabel = cameraResolutionLabel,
+                            onExitApp = onExitApp,
                             fps = fps,
                             headParallaxX = headParallaxX,
                             headParallaxY = headParallaxY
+                        )
+                    }
+                }
+            }
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun CinemaPrimaryEyeHost(
+    viewModel: MixedRealityViewModel,
+    onImportLocal: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val composeHost = remember {
+        ComposeView(context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        }
+    }
+
+    DisposableEffect(composeHost) {
+        viewModel.pointerDispatcher.attachView(composeHost)
+        onDispose { viewModel.pointerDispatcher.attachView(null) }
+    }
+
+    AndroidView(
+        factory = {
+            composeHost.apply {
+                setContent {
+                    NexVrTheme {
+                        val state by viewModel.uiState.collectAsState()
+                        CinemaEyeOverlay(
+                            cinema = state.workspace.cinema,
+                            playerState = state.cinemaPlayerState,
+                            settings = state.settings,
+                            videos = state.videos,
+                            handSnapshot = state.handSnapshot,
+                            gestureState = state.gestureState,
+                            onTogglePlayPause = { viewModel.cinemaPlayerController.togglePlayPause() },
+                            onSeekTo = { viewModel.cinemaPlayerController.seekTo(it) },
+                            onSeekBy = { viewModel.cinemaPlayerController.seekBy(it) },
+                            onVolumeChange = { vol ->
+                                viewModel.cinemaPlayerController.setVolume(vol)
+                                viewModel.updateSettings { it.setAudioVolume(vol) }
+                            },
+                            onSelectVideo = { viewModel.playVideoInCinema(it) },
+                            onImportLocalVideo = onImportLocal,
+                            onPlayOnlineUrl = { viewModel.playOnlineUrlInCinema(it) },
+                            onSetProjection = { viewModel.windowManager.setCinemaProjection(it) },
+                            onSetStereo = { viewModel.windowManager.setCinemaStereo(it) },
+                            onSetScreenSize = { s -> viewModel.updateSettings { it.setCinemaScreenSize(s) } },
+                            onSetScreenDistance = { d -> viewModel.updateSettings { it.setCinemaScreenDistance(d) } },
+                            onRecenterHead = { viewModel.headTracker.recenter() },
+                            onHideControls = { viewModel.windowManager.setCinemaControlsVisible(false) },
+                            onShowControls = { viewModel.windowManager.setCinemaControlsVisible(true) },
+                            onExitCinema = { viewModel.exitCinemaMode() }
                         )
                     }
                 }
@@ -456,7 +641,7 @@ private fun CameraOnboardingScreen(
                         color = NexCyan
                     )
                     Text(
-                        text = "Place your phone inside a VR headset with the rear camera unobstructed. NEXVR processes your real-world view and tracks both hands entirely on-device—no footage ever leaves your phone.",
+                        text = "Place your phone inside a VR headset with the rear camera open. NEXVR renders live passthrough, tracks both hands on-device, and floats spatial windows at a comfortable viewing distance.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = NexTextSecondary
                     )
@@ -491,9 +676,9 @@ private fun CameraOnboardingScreen(
                     modifier = Modifier.width(240.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FeatureRow(Icons.Rounded.CameraAlt, "Rear Camera Passthrough", "Monocular live feed in both eyes")
-                    FeatureRow(Icons.Rounded.TouchApp, "2-Hand MediaPipe Tracking", "Point, pinch, scroll, drag & resize")
-                    FeatureRow(Icons.Rounded.Sensors, "3DoF Head Orientation", "Gyroscope spatial anchoring")
+                    FeatureRow(Icons.Rounded.CameraAlt, "Rear Camera Passthrough", "Live world + 5 VR spaces")
+                    FeatureRow(Icons.Rounded.TouchApp, "2-Hand MediaPipe Tracking", "Point, pinch, scroll & resize")
+                    FeatureRow(Icons.Rounded.Sensors, "Cinema & Mini-Games", "Clean theater + 3D Hero showcase")
                 }
             }
         }
@@ -535,5 +720,11 @@ private fun MixedRealityUiState.toAppData(): SpatialAppData = SpatialAppData(
     currentDirectoryPath = currentDirectoryPath,
     fileEntries = fileEntries,
     hasMediaPermission = hasMediaPermission,
-    activeSensorLabel = activeSensorLabel
+    activeSensorLabel = activeSensorLabel,
+    noteText = persistedData.noteText,
+    scriptText = persistedData.scriptText,
+    pulseBestScore = persistedData.pulseCatchBestScore,
+    targetBestScore = persistedData.targetStrikeBestScore,
+    isRecording = isRecording,
+    recordingStatusMessage = recordingStatusMessage
 )

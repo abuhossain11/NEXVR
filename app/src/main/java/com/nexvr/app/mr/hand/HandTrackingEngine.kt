@@ -30,6 +30,24 @@ class HandTrackingEngine(context: Context) {
     @Volatile
     var enabled: Boolean = true
 
+    @Volatile
+    var aspectScaleX: Float = 1.0f
+
+    @Volatile
+    var aspectScaleY: Float = 1.0f
+
+    @Volatile
+    var passthroughZoom: Float = 1.0f
+
+    @Volatile
+    var passthroughOffsetX: Float = 0.0f
+
+    @Volatile
+    var passthroughOffsetY: Float = 0.0f
+
+    @Volatile
+    var mirrorHandX: Boolean = false
+
     private var handLandmarker: HandLandmarker? = null
     private var activeDelegateName = "CPU"
     private val isReleased = AtomicBoolean(false)
@@ -74,9 +92,9 @@ class HandTrackingEngine(context: Context) {
                 .setBaseOptions(baseOptions)
                 .setRunningMode(RunningMode.LIVE_STREAM)
                 .setNumHands(2)
-                .setMinHandDetectionConfidence(0.55f)
-                .setMinHandPresenceConfidence(0.55f)
-                .setMinTrackingConfidence(0.55f)
+                .setMinHandDetectionConfidence(0.50f)
+                .setMinHandPresenceConfidence(0.50f)
+                .setMinTrackingConfidence(0.50f)
                 .setResultListener { result, inputImage ->
                     onLandmarkerResult(result, inputImage)
                 }
@@ -117,7 +135,7 @@ class HandTrackingEngine(context: Context) {
 
             landmarker.detectAsync(mpImage, imageOptions, nowMs)
         } catch (_: Throwable) {
-            // Avoid crashing camera executor on transient frame errors
+            // Keep camera stream running cleanly if a transient frame fails
         } finally {
             imageProxy.close()
         }
@@ -144,6 +162,20 @@ class HandTrackingEngine(context: Context) {
         }
     }
 
+    /**
+     * Maps raw MediaPipe normalized coordinates into eye-viewport normalized coordinates matching
+     * the OpenGL passthrough aspect crop, zoom, and alignment offsets.
+     */
+    private fun mapCameraToViewport(rawX: Float, rawY: Float): Pair<Float, Float> {
+        val cx = if (mirrorHandX) 1f - rawX else rawX
+        val sx = aspectScaleX.coerceAtLeast(0.25f)
+        val sy = aspectScaleY.coerceAtLeast(0.25f)
+        val zoom = passthroughZoom.coerceAtLeast(0.5f)
+        val vx = ((cx - 0.5f - passthroughOffsetX) * zoom / sx) + 0.5f
+        val vy = ((rawY - 0.5f + passthroughOffsetY) * zoom / sy) + 0.5f
+        return vx.coerceIn(-0.08f, 1.08f) to vy.coerceIn(-0.08f, 1.08f)
+    }
+
     private fun onLandmarkerResult(result: HandLandmarkerResult, inputImage: MPImage) {
         if (isReleased.get()) return
         val inferenceMs = (SystemClock.uptimeMillis() - result.timestampMs()).coerceAtLeast(0L)
@@ -154,10 +186,13 @@ class HandTrackingEngine(context: Context) {
         val allLandmarks = result.landmarks()
         val allHandedness = result.handednesses()
 
+        val candidates = mutableListOf<Pair<HandSide, TrackedHand>>()
+
         for (i in allLandmarks.indices) {
             val rawLandmarks = allLandmarks[i]
             val points = rawLandmarks.map { lm ->
-                HandLandmarkPoint(x = lm.x(), y = lm.y(), z = lm.z())
+                val (vx, vy) = mapCameraToViewport(lm.x(), lm.y())
+                HandLandmarkPoint(x = vx, y = vy, z = lm.z())
             }
             val category = allHandedness.getOrNull(i)?.firstOrNull()
             val rawLabel = category?.categoryName().orEmpty()
@@ -166,8 +201,7 @@ class HandTrackingEngine(context: Context) {
             val side = when {
                 rawLabel.equals("Left", ignoreCase = true) -> HandSide.LEFT
                 rawLabel.equals("Right", ignoreCase = true) -> HandSide.RIGHT
-                leftHand == null -> HandSide.LEFT
-                else -> HandSide.RIGHT
+                else -> if (points.firstOrNull()?.x ?: 0.5f < 0.5f) HandSide.LEFT else HandSide.RIGHT
             }
 
             val tracked = GestureProcessor.buildTrackedHand(
@@ -176,15 +210,25 @@ class HandTrackingEngine(context: Context) {
                 landmarks = points,
                 pinchThreshold = pinchThreshold
             ) ?: continue
+            candidates.add(side to tracked)
+        }
 
-            if (side == HandSide.LEFT && leftHand == null) {
-                leftHand = tracked
-            } else if (side == HandSide.RIGHT && rightHand == null) {
-                rightHand = tracked
-            } else if (leftHand == null) {
-                leftHand = tracked.copy(side = HandSide.LEFT)
-            } else if (rightHand == null) {
-                rightHand = tracked.copy(side = HandSide.RIGHT)
+        // If two hands are detected with the same classifier label, assign by horizontal screen side
+        if (candidates.size == 2 && candidates[0].first == candidates[1].first) {
+            val sorted = candidates.sortedBy { it.second.palmCenter.x }
+            leftHand = sorted[0].second.copy(side = HandSide.LEFT)
+            rightHand = sorted[1].second.copy(side = HandSide.RIGHT)
+        } else {
+            for ((side, hand) in candidates) {
+                if (side == HandSide.LEFT && leftHand == null) {
+                    leftHand = hand
+                } else if (side == HandSide.RIGHT && rightHand == null) {
+                    rightHand = hand
+                } else if (leftHand == null) {
+                    leftHand = hand.copy(side = HandSide.LEFT)
+                } else if (rightHand == null) {
+                    rightHand = hand.copy(side = HandSide.RIGHT)
+                }
             }
         }
 

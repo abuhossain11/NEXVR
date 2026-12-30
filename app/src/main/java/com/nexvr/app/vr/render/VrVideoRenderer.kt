@@ -130,6 +130,7 @@ class VrVideoRenderer(
     private var lastCurveStrength = -1f
     private var lastDistance = -1f
     private var lastAspect = -1f
+    private var lastScreenScale = -1f
     private var lastSphereSegments = 64
 
     private var oesTextureId = 0
@@ -413,12 +414,14 @@ class VrVideoRenderer(
 
     private fun rebuildCinemaMeshIfNeeded(cfg: NexVrSettings = settings) {
         val curve = if (projectionMode == VrProjectionMode.CINEMA_FLAT) 0f else cfg.screenCurveStrength
-        val dist = cfg.screenDistanceMeters
+        val dist = cfg.cinemaScreenDistance
+        val scale = cfg.cinemaScreenSize
         val aspect = videoAspectRatio
 
         if (!cinemaMeshDirty &&
             kotlin.math.abs(curve - lastCurveStrength) < 0.01f &&
             kotlin.math.abs(dist - lastDistance) < 0.02f &&
+            kotlin.math.abs(scale - lastScreenScale) < 0.02f &&
             kotlin.math.abs(aspect - lastAspect) < 0.02f
         ) {
             return
@@ -429,11 +432,13 @@ class VrVideoRenderer(
             VrMath.createCinemaScreenMesh(
                 aspectRatio = aspect,
                 distance = dist,
-                curveStrength = curve
+                curveStrength = curve,
+                screenScale = scale
             )
         )
         lastCurveStrength = curve
         lastDistance = dist
+        lastScreenScale = scale
         lastAspect = aspect
         cinemaMeshDirty = false
     }

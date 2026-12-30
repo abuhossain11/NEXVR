@@ -61,7 +61,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -78,7 +77,10 @@ import com.nexvr.app.data.media.MediaGalleryScanner
 import com.nexvr.app.data.media.VideoThumbnailCache
 import com.nexvr.app.data.model.NexVrSettings
 import com.nexvr.app.data.model.PerformancePreset
+import com.nexvr.app.data.model.RoomEnvironment
 import com.nexvr.app.data.model.VideoItem
+import com.nexvr.app.mr.hand.GestureState
+import com.nexvr.app.mr.hand.HandTrackingSnapshot
 import com.nexvr.app.mr.spatial.SpatialWebSession
 import com.nexvr.app.mr.spatial.SpatialWebViewport
 import com.nexvr.app.mr.spatial.VirtualAppType
@@ -105,18 +107,30 @@ data class SpatialAppData(
     val currentDirectoryPath: String,
     val fileEntries: List<FileEntryItem>,
     val hasMediaPermission: Boolean,
-    val activeSensorLabel: String
+    val activeSensorLabel: String,
+    val noteText: String,
+    val scriptText: String,
+    val pulseBestScore: Int,
+    val targetBestScore: Int,
+    val isRecording: Boolean,
+    val recordingStatusMessage: String
 )
 
 interface SpatialAppActions {
-    fun onPlayVideo(video: VideoItem)
+    fun onPlayVideoInCinema(video: VideoItem)
     fun onImportVideo()
     fun onRequestMediaPermissions()
     fun onLaunchAndroidApp(packageName: String)
-    fun onNavigateDirectory(path: String)
     fun onNavigateParentDirectory()
     fun onOpenFileEntry(entry: FileEntryItem)
     fun onRecenterHead()
+    fun onSaveNoteText(text: String)
+    fun onSaveScriptText(text: String)
+    fun onSavePulseBest(score: Int)
+    fun onSaveTargetBest(score: Int)
+    fun onSelectEnvironment(env: RoomEnvironment)
+    fun onOpenApp(appType: VirtualAppType)
+    fun onToggleRecording()
     fun onUpdateSettings(transform: (SettingsMutator) -> Unit)
     fun onResetSettings()
 }
@@ -129,18 +143,27 @@ interface SettingsMutator {
     fun setPassthroughOffsetY(v: Float)
     fun setPassthroughBrightness(v: Float)
     fun setPassthroughDimming(v: Float)
+    fun setWindowDistance(v: Float)
+    fun setWindowScale(v: Float)
+    fun setInterfaceOffsetX(v: Float)
+    fun setInterfaceOffsetY(v: Float)
     fun setIpdMm(v: Float)
     fun setBarrelDistortion(v: Boolean)
-    fun setUiScale(v: Float)
     fun setUiConvergence(v: Float)
     fun setHeadTracking(v: Boolean)
     fun setHeadAnchorUi(v: Boolean)
     fun setGyroSensitivity(v: Float)
     fun setHandTracking(v: Boolean)
     fun setShowHandSkeleton(v: Boolean)
+    fun setPointerVisible(v: Boolean)
+    fun setMirrorHandX(v: Boolean)
     fun setPointerSmoothing(v: Float)
     fun setPinchThreshold(v: Float)
     fun setTwoHandResize(v: Boolean)
+    fun setCinemaScreenSize(v: Float)
+    fun setCinemaScreenDistance(v: Float)
+    fun setCinemaHidePointer(v: Boolean)
+    fun setAudioVolume(v: Float)
     fun setPerformancePreset(p: PerformancePreset)
 }
 
@@ -149,36 +172,108 @@ fun SpatialWindowContent(
     appType: VirtualAppType,
     isMirrorEye: Boolean,
     data: SpatialAppData,
+    handSnapshot: HandTrackingSnapshot,
+    gestureState: GestureState,
     browserSession: SpatialWebSession,
     youtubeSession: SpatialWebSession,
+    translateSession: SpatialWebSession,
     videoThumbCache: VideoThumbnailCache,
     galleryScanner: MediaGalleryScanner,
     actions: SpatialAppActions
 ) {
     when (appType) {
-        VirtualAppType.BROWSER -> SpatialWebBrowserApp(
-            session = browserSession,
-            isMirrorEye = isMirrorEye,
-            isYouTube = false
+        VirtualAppType.NOTES -> SpatialNotesApp(
+            noteText = data.noteText,
+            onNoteChange = actions::onSaveNoteText
+        )
+        VirtualAppType.CALCULATOR -> SpatialCalculatorApp()
+        VirtualAppType.SCRIPT -> SpatialScriptApp(
+            scriptText = data.scriptText,
+            onScriptChange = actions::onSaveScriptText
+        )
+        VirtualAppType.KEYBOARD -> SpatialVirtualKeyboardApp(
+            bufferText = data.noteText.takeLast(60),
+            onInsertChar = { ch -> actions.onSaveNoteText(data.noteText + ch) },
+            onBackspace = {
+                if (data.noteText.isNotEmpty()) {
+                    actions.onSaveNoteText(data.noteText.dropLast(1))
+                }
+            },
+            onClear = { actions.onSaveNoteText("") },
+            onCopyBuffer = { actions.onOpenApp(VirtualAppType.CLIPBOARD) }
+        )
+        VirtualAppType.CLOCK -> SpatialClockApp()
+        VirtualAppType.GALLERY -> SpatialGalleryApp(
+            images = data.galleryImages,
+            hasPermission = data.hasMediaPermission,
+            galleryScanner = galleryScanner,
+            onRequestPermission = actions::onRequestMediaPermissions
+        )
+        VirtualAppType.MAGNIFIER -> SpatialMagnifierApp(
+            settings = data.settings,
+            onUpdateZoom = { z -> actions.onUpdateSettings { it.setPassthroughZoom(z) } },
+            onUpdateBrightness = { b -> actions.onUpdateSettings { it.setPassthroughBrightness(b) } }
+        )
+        VirtualAppType.GAMES -> SpatialGamesHubApp(
+            handSnapshot = handSnapshot,
+            gestureState = gestureState,
+            pulseBest = data.pulseBestScore,
+            targetBest = data.targetBestScore,
+            onSavePulseBest = actions::onSavePulseBest,
+            onSaveTargetBest = actions::onSaveTargetBest,
+            onOpenMarvelHero = { actions.onOpenApp(VirtualAppType.MARVEL_HERO) }
+        )
+        VirtualAppType.MARVEL_HERO -> {
+            var placeInRoom by remember { mutableStateOf(true) }
+            MarvelHero3DShowcaseApp(
+                gestureState = gestureState,
+                placeInRoom = placeInRoom,
+                onTogglePlaceInRoom = { placeInRoom = it }
+            )
+        }
+        VirtualAppType.ROOM_DECOR -> SpatialRoomDecorApp(
+            activeEnvironment = data.settings.roomEnvironment,
+            onSelectEnvironment = actions::onSelectEnvironment
+        )
+        VirtualAppType.RECORD -> SpatialRecordApp(
+            isRecording = data.isRecording,
+            recordingStatusMessage = data.recordingStatusMessage,
+            onToggleRecording = actions::onToggleRecording
+        )
+        VirtualAppType.CONTROLS -> SpatialControlsPanel(
+            settings = data.settings,
+            onRecenter = actions::onRecenterHead,
+            onUpdate = actions::onUpdateSettings
+        )
+        VirtualAppType.SETTINGS -> SpatialSettingsPanel(
+            settings = data.settings,
+            activeSensorLabel = data.activeSensorLabel,
+            onRecenter = actions::onRecenterHead,
+            onUpdate = actions::onUpdateSettings,
+            onReset = actions::onResetSettings
         )
         VirtualAppType.YOUTUBE -> SpatialWebBrowserApp(
             session = youtubeSession,
             isMirrorEye = isMirrorEye,
             isYouTube = true
         )
+        VirtualAppType.BROWSER -> SpatialWebBrowserApp(
+            session = browserSession,
+            isMirrorEye = isMirrorEye,
+            isYouTube = false
+        )
         VirtualAppType.MEDIA_PLAYER -> SpatialMediaPlayerApp(
             videos = data.videos,
             hasPermission = data.hasMediaPermission,
             videoThumbCache = videoThumbCache,
-            onPlayVideo = actions::onPlayVideo,
+            onPlayVideo = actions::onPlayVideoInCinema,
             onImportVideo = actions::onImportVideo,
             onRequestPermission = actions::onRequestMediaPermissions
         )
-        VirtualAppType.GALLERY -> SpatialGalleryApp(
-            images = data.galleryImages,
-            hasPermission = data.hasMediaPermission,
-            galleryScanner = galleryScanner,
-            onRequestPermission = actions::onRequestMediaPermissions
+        VirtualAppType.CLIPBOARD -> SpatialClipboardApp()
+        VirtualAppType.TRANSLATE -> SpatialTranslateApp(
+            translateSession = translateSession,
+            isMirrorEye = isMirrorEye
         )
         VirtualAppType.FILE_MANAGER -> SpatialFileManagerApp(
             currentPath = data.currentDirectoryPath,
@@ -192,13 +287,6 @@ fun SpatialWindowContent(
         VirtualAppType.APPLICATIONS -> SpatialApplicationsApp(
             apps = data.installedApps,
             onLaunchApp = actions::onLaunchAndroidApp
-        )
-        VirtualAppType.SETTINGS -> SpatialSettingsCalibrationApp(
-            settings = data.settings,
-            activeSensorLabel = data.activeSensorLabel,
-            onRecenter = actions::onRecenterHead,
-            onUpdate = actions::onUpdateSettings,
-            onReset = actions::onResetSettings
         )
     }
 }
@@ -224,34 +312,29 @@ private fun SpatialWebBrowserApp(
             IconButton(
                 onClick = { session.goBack() },
                 enabled = webState.canGoBack,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(26.dp)
             ) {
                 Icon(
                     Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "Back",
                     tint = if (webState.canGoBack) NexCyan else NexTextMuted,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
             }
             IconButton(
                 onClick = { session.goForward() },
                 enabled = webState.canGoForward,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(26.dp)
             ) {
                 Icon(
                     Icons.AutoMirrored.Rounded.ArrowForward,
                     contentDescription = "Forward",
                     tint = if (webState.canGoForward) NexCyan else NexTextMuted,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
             }
-            IconButton(onClick = { session.reload() }, modifier = Modifier.size(28.dp)) {
-                Icon(
-                    Icons.Rounded.Refresh,
-                    contentDescription = "Reload",
-                    tint = NexTextPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
+            IconButton(onClick = { session.reload() }, modifier = Modifier.size(26.dp)) {
+                Icon(Icons.Rounded.Refresh, contentDescription = "Reload", tint = NexTextPrimary, modifier = Modifier.size(15.dp))
             }
 
             Surface(
@@ -278,28 +361,27 @@ private fun SpatialWebBrowserApp(
                 Text(
                     "Go",
                     color = NexBlack,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
         }
 
-        // Quick preset bookmarks
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(NexSurface)
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             val presets = if (isYouTube) {
                 listOf(
                     "Home" to "https://m.youtube.com",
                     "VR 360" to "https://m.youtube.com/results?search_query=360+vr+video",
                     "Music" to "https://m.youtube.com/results?search_query=music",
-                    "Tech" to "https://m.youtube.com/results?search_query=mixed+reality"
+                    "Gaming" to "https://m.youtube.com/results?search_query=vr+gaming"
                 )
             } else {
                 listOf(
@@ -316,13 +398,7 @@ private fun SpatialWebBrowserApp(
                     border = BorderStroke(1.dp, NexBorder),
                     modifier = Modifier.clickable { session.load(url) }
                 ) {
-                    Text(
-                        label,
-                        color = NexCyan,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
+                    Text(label, color = NexCyan, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
                 }
             }
         }
@@ -368,16 +444,12 @@ private fun SpatialMediaPlayerApp(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "360° / 180° / 3D VR Cinema",
-                style = MaterialTheme.typography.titleMedium,
-                color = NexCyan
-            )
+            Text("Theater Media Library", style = MaterialTheme.typography.titleMedium, color = NexCyan)
             Button(
                 onClick = onImportVideo,
                 colors = ButtonDefaults.buttonColors(containerColor = NexCyan, contentColor = NexBlack),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(30.dp)
+                modifier = Modifier.height(28.dp)
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
@@ -386,24 +458,14 @@ private fun SpatialMediaPlayerApp(
         }
 
         if (!hasPermission && videos.isEmpty()) {
-            Button(
-                onClick = onRequestPermission,
-                colors = ButtonDefaults.buttonColors(containerColor = NexPurple)
-            ) {
-                Text("Allow Media Access", fontSize = 12.sp)
+            Button(onClick = onRequestPermission, colors = ButtonDefaults.buttonColors(containerColor = NexPurple)) {
+                Text("Allow Video Access", fontSize = 11.sp)
             }
         }
 
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
             items(videos, key = { it.uri }) { video ->
-                VideoCard(
-                    video = video,
-                    thumbnailCache = videoThumbCache,
-                    onClick = { onPlayVideo(video) }
-                )
+                VideoCard(video = video, thumbnailCache = videoThumbCache, onClick = { onPlayVideo(video) })
             }
         }
     }
@@ -421,95 +483,52 @@ private fun SpatialGalleryApp(
     if (selectedImage != null) {
         val item = selectedImage!!
         var previewBmp by remember(item.uri) { mutableStateOf<Bitmap?>(null) }
-        LaunchedEffect(item.uri) {
-            previewBmp = galleryScanner.loadImageThumbnail(item.uri)
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+        LaunchedEffect(item.uri) { previewBmp = galleryScanner.loadImageThumbnail(item.uri) }
+        Column(modifier = Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { selectedImage = null },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(30.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.height(26.dp)
                 ) {
-                    Text("Back", fontSize = 11.sp, color = NexCyan)
+                    Text("Back", fontSize = 10.sp, color = NexCyan)
                 }
-                Text(
-                    item.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Text(item.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(NexBlack, RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
-            ) {
+            Box(modifier = Modifier.fillMaxSize().background(NexBlack, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                 previewBmp?.let {
-                    Image(
-                        bitmap = it.asImageBitmap(),
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Image(bitmap = it.asImageBitmap(), contentDescription = item.title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                 }
             }
         }
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!hasPermission) {
-            Button(
-                onClick = onRequestPermission,
-                colors = ButtonDefaults.buttonColors(containerColor = NexCyan, contentColor = NexBlack)
-            ) {
-                Text("Allow Photo Access", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Button(onClick = onRequestPermission, colors = ButtonDefaults.buttonColors(containerColor = NexCyan, contentColor = NexBlack)) {
+                Text("Allow Photo Access", fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         } else if (images.isEmpty()) {
-            Text("No images found on device.", style = MaterialTheme.typography.bodyMedium)
+            Text("No images found on device.", style = MaterialTheme.typography.bodySmall)
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 86.dp),
+                columns = GridCells.Adaptive(minSize = 82.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(images, key = { it.id }) { img ->
                     var bmp by remember(img.uri) { mutableStateOf<Bitmap?>(null) }
-                    LaunchedEffect(img.uri) {
-                        bmp = galleryScanner.loadImageThumbnail(img.uri)
-                    }
+                    LaunchedEffect(img.uri) { bmp = galleryScanner.loadImageThumbnail(img.uri) }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, NexBorder),
                         color = NexBlack,
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { selectedImage = img }
+                        modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp)).clickable { selectedImage = img }
                     ) {
                         bmp?.let {
-                            Image(
-                                bitmap = it.asImageBitmap(),
-                                contentDescription = img.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            Image(bitmap = it.asImageBitmap(), contentDescription = img.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         }
                     }
                 }
@@ -528,99 +547,34 @@ private fun SpatialFileManagerApp(
     onImportVideo: () -> Unit,
     onRequestPermission: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                OutlinedButton(
-                    onClick = onNavigateUp,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(28.dp)
-                ) {
-                    Text("Up", fontSize = 11.sp, color = NexCyan)
+    Column(modifier = Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                OutlinedButton(onClick = onNavigateUp, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.height(26.dp)) {
+                    Text("Up", fontSize = 10.sp, color = NexCyan)
                 }
-                Text(
-                    text = currentPath,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NexTextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Text(currentPath, style = MaterialTheme.typography.bodySmall, color = NexTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            OutlinedButton(
-                onClick = onImportVideo,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                modifier = Modifier.height(28.dp)
-            ) {
-                Text("System Picker", fontSize = 10.sp, color = NexPurple)
+            OutlinedButton(onClick = onImportVideo, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.height(26.dp)) {
+                Text("Picker", fontSize = 10.sp, color = NexPurple)
             }
         }
-
         if (!hasPermission) {
-            Button(
-                onClick = onRequestPermission,
-                colors = ButtonDefaults.buttonColors(containerColor = NexCyan, contentColor = NexBlack)
-            ) {
+            Button(onClick = onRequestPermission, colors = ButtonDefaults.buttonColors(containerColor = NexCyan, contentColor = NexBlack)) {
                 Text("Grant Storage Permission", fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
-
-        if (entries.isEmpty()) {
-            Text(
-                "No readable files in this folder under Android scoped storage. Use System Picker for SAF access.",
-                style = MaterialTheme.typography.bodySmall,
-                color = NexTextMuted,
-                modifier = Modifier.padding(8.dp)
-            )
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(entries, key = { it.path }) { entry ->
-                    Surface(
-                        color = NexSurfaceElevated,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenEntry(entry) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (entry.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description,
-                                contentDescription = null,
-                                tint = if (entry.isDirectory) NexCyan else NexTextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = entry.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = NexTextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (!entry.isDirectory) {
-                                Text(
-                                    text = formatFileSize(entry.sizeBytes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = NexTextMuted
-                                )
-                            }
-                        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(entries, key = { it.path }) { entry ->
+                Surface(
+                    color = NexSurfaceElevated,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenEntry(entry) }
+                ) {
+                    Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(if (entry.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description, contentDescription = null, tint = if (entry.isDirectory) NexCyan else NexTextSecondary, modifier = Modifier.size(16.dp))
+                        Text(entry.name, style = MaterialTheme.typography.bodySmall, color = NexTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (!entry.isDirectory) Text(formatFileSize(entry.sizeBytes), style = MaterialTheme.typography.bodySmall, color = NexTextMuted)
                     }
                 }
             }
@@ -633,30 +587,16 @@ private fun SpatialApplicationsApp(
     apps: List<InstalledAppItem>,
     onLaunchApp: (String) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
             color = NexSurfaceElevated,
             shape = RoundedCornerShape(10.dp),
             border = BorderStroke(1.dp, NexWarning.copy(alpha = 0.45f))
         ) {
-            Row(
-                modifier = Modifier.padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = NexWarning,
-                    modifier = Modifier.size(16.dp)
-                )
+            Row(modifier = Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Info, contentDescription = null, tint = NexWarning, modifier = Modifier.size(15.dp))
                 Text(
-                    text = "Android Platform Note: Standard Android security isolates third-party apps from rendering inside NEXVR's stereoscopic viewport. Selecting an app launches it normally on Android.",
+                    "Android sandboxing prevents external apps from rendering inside NEXVR's stereoscopic OpenGL viewport. Tapping launches the app normally on Android.",
                     style = MaterialTheme.typography.bodySmall,
                     color = NexTextSecondary
                 )
@@ -664,48 +604,30 @@ private fun SpatialApplicationsApp(
         }
 
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 86.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            columns = GridCells.Adaptive(minSize = 80.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             items(apps, key = { it.packageName }) { app ->
                 val iconBmp = remember(app.packageName) {
                     app.icon?.let { drawable ->
-                        val bmp = createBitmap(72, 72)
+                        val bmp = createBitmap(64, 64)
                         val canvas = AndroidCanvas(bmp)
-                        drawable.setBounds(0, 0, 72, 72)
+                        drawable.setBounds(0, 0, 64, 64)
                         drawable.draw(canvas)
                         bmp.asImageBitmap()
                     }
                 }
                 Surface(
                     color = NexSurfaceElevated,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, NexBorder),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onLaunchApp(app.packageName) }
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onLaunchApp(app.packageName) }
                 ) {
-                    Column(
-                        modifier = Modifier.padding(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        if (iconBmp != null) {
-                            Image(
-                                bitmap = iconBmp,
-                                contentDescription = app.label,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                        Text(
-                            text = app.label,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = NexTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    Column(modifier = Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        iconBmp?.let { Image(bitmap = it, contentDescription = app.label, modifier = Modifier.size(30.dp)) }
+                        Text(app.label, fontSize = 10.sp, color = NexTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -714,7 +636,7 @@ private fun SpatialApplicationsApp(
 }
 
 @Composable
-private fun SpatialSettingsCalibrationApp(
+private fun SpatialSettingsPanel(
     settings: NexVrSettings,
     activeSensorLabel: String,
     onRecenter: () -> Unit,
@@ -726,79 +648,104 @@ private fun SpatialSettingsCalibrationApp(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Camera Passthrough Calibration", style = MaterialTheme.typography.titleMedium, color = NexCyan)
-        Text(
-            "Note: A single rear camera provides monocular passthrough (both eyes share one optical viewpoint without stereo depth disparity).",
-            style = MaterialTheme.typography.bodySmall,
-            color = NexTextMuted
-        )
-
-        CalToggle("Rear Camera Passthrough", settings.passthroughEnabled) { v ->
-            onUpdate { it.setPassthroughEnabled(v) }
+        Text("Window Distance & Position", style = MaterialTheme.typography.titleMedium, color = NexCyan)
+        SetSlider("Viewing Distance", String.format(Locale.US, "%.2f m", settings.windowDistanceMeters), settings.windowDistanceMeters, 1.1f..3.0f) { v ->
+            onUpdate { it.setWindowDistance(v) }
         }
-        CalSlider("Camera Zoom", String.format(Locale.US, "%.2fx", settings.passthroughZoom), settings.passthroughZoom, 0.75f..1.6f) { v ->
-            onUpdate { it.setPassthroughZoom(v) }
+        SetSlider("Window Scale", "${(settings.windowScale * 100).toInt()}%", settings.windowScale, 0.60f..1.15f) { v ->
+            onUpdate { it.setWindowScale(v) }
         }
-        CalSlider("Horizontal Align", String.format(Locale.US, "%+.2f", settings.passthroughOffsetX), settings.passthroughOffsetX, -0.25f..0.25f) { v ->
-            onUpdate { it.setPassthroughOffsetX(v) }
+        SetSlider("Interface Horizontal X", String.format(Locale.US, "%+.2f", settings.interfaceOffsetX), settings.interfaceOffsetX, -0.15f..0.15f) { v ->
+            onUpdate { it.setInterfaceOffsetX(v) }
         }
-        CalSlider("Vertical Align", String.format(Locale.US, "%+.2f", settings.passthroughOffsetY), settings.passthroughOffsetY, -0.25f..0.25f) { v ->
-            onUpdate { it.setPassthroughOffsetY(v) }
-        }
-        CalSlider("Passthrough Brightness", "${(settings.passthroughBrightness * 100).toInt()}%", settings.passthroughBrightness, 0.5f..1.5f) { v ->
-            onUpdate { it.setPassthroughBrightness(v) }
-        }
-        CalSlider("Background Dimming", "${(settings.passthroughDimming * 100).toInt()}%", settings.passthroughDimming, 0f..0.85f) { v ->
-            onUpdate { it.setPassthroughDimming(v) }
-        }
-
-        Text("VR Optics & Spatial Interface", style = MaterialTheme.typography.titleMedium, color = NexPurple)
-        CalToggle("Stereoscopic VR Split-Screen", settings.vrModeEnabled) { v ->
-            onUpdate { it.setVrMode(v) }
-        }
-        CalToggle("Lens Barrel Distortion", settings.barrelDistortionEnabled) { v ->
-            onUpdate { it.setBarrelDistortion(v) }
-        }
-        CalSlider("IPD Separation", "${settings.ipdMm.toInt()} mm", settings.ipdMm, 55f..75f) { v ->
-            onUpdate { it.setIpdMm(v) }
-        }
-        CalSlider("Viewing Size / Distance", "${(settings.uiScale * 100).toInt()}%", settings.uiScale, 0.72f..1.25f) { v ->
-            onUpdate { it.setUiScale(v) }
-        }
-        CalSlider("3D UI Depth Convergence", String.format(Locale.US, "%.3f", settings.uiConvergenceOffset), settings.uiConvergenceOffset, -0.02f..0.05f) { v ->
-            onUpdate { it.setUiConvergence(v) }
-        }
-
-        Text("Head Orientation ($activeSensorLabel)", style = MaterialTheme.typography.titleMedium, color = NexCyan)
-        CalToggle("Head-Anchored Spatial Parallax", settings.headAnchorUiEnabled) { v ->
-            onUpdate { it.setHeadAnchorUi(v) }
-        }
-        CalSlider("Gyro Sensitivity", String.format(Locale.US, "%.2fx", settings.gyroSensitivity), settings.gyroSensitivity, 0.3f..2.5f) { v ->
-            onUpdate { it.setGyroSensitivity(v) }
-        }
-        OutlinedButton(onClick = onRecenter, border = BorderStroke(1.dp, NexCyan)) {
-            Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = NexCyan, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Recenter Head View", color = NexCyan)
+        SetSlider("Interface Vertical Y", String.format(Locale.US, "%+.2f", settings.interfaceOffsetY), settings.interfaceOffsetY, -0.15f..0.15f) { v ->
+            onUpdate { it.setInterfaceOffsetY(v) }
         }
 
         Text("Two-Hand Tracking & Gestures", style = MaterialTheme.typography.titleMedium, color = NexPurple)
-        CalToggle("On-Device Hand Tracking", settings.handTrackingEnabled) { v ->
-            onUpdate { it.setHandTracking(v) }
-        }
-        CalToggle("Show 21-Joint Hand Skeleton", settings.showHandSkeleton) { v ->
-            onUpdate { it.setShowHandSkeleton(v) }
-        }
-        CalToggle("Two-Hand Pinch Resize", settings.twoHandResizeEnabled) { v ->
-            onUpdate { it.setTwoHandResize(v) }
-        }
-        CalSlider("Pointer Smoothing", "${(settings.pointerSmoothing * 100).toInt()}%", settings.pointerSmoothing, 0.15f..0.85f) { v ->
+        SetToggle("Hand Tracking", settings.handTrackingEnabled) { v -> onUpdate { it.setHandTracking(v) } }
+        SetToggle("Show Hand Landmarks", settings.showHandSkeleton) { v -> onUpdate { it.setShowHandSkeleton(v) } }
+        SetToggle("Pointer Dot Visible", settings.pointerVisible) { v -> onUpdate { it.setPointerVisible(v) } }
+        SetToggle("Mirror Hand X Axis", settings.mirrorHandX) { v -> onUpdate { it.setMirrorHandX(v) } }
+        SetToggle("Two-Hand Pinch Resize", settings.twoHandResizeEnabled) { v -> onUpdate { it.setTwoHandResize(v) } }
+        SetSlider("Pointer Smoothing", "${(settings.pointerSmoothing * 100).toInt()}%", settings.pointerSmoothing, 0.15f..0.85f) { v ->
             onUpdate { it.setPointerSmoothing(v) }
         }
-        CalSlider("Pinch Sensitivity", String.format(Locale.US, "%.2f", settings.pinchThreshold), settings.pinchThreshold, 0.22f..0.52f) { v ->
+        SetSlider("Pinch Sensitivity", String.format(Locale.US, "%.2f", settings.pinchThreshold), settings.pinchThreshold, 0.22f..0.52f) { v ->
             onUpdate { it.setPinchThreshold(v) }
+        }
+
+        Text("Camera Passthrough Calibration", style = MaterialTheme.typography.titleMedium, color = NexCyan)
+        Text(
+            "Single rear camera provides monocular passthrough without stereo depth.",
+            style = MaterialTheme.typography.bodySmall,
+            color = NexTextMuted
+        )
+        SetToggle("Rear Camera Passthrough", settings.passthroughEnabled) { v -> onUpdate { it.setPassthroughEnabled(v) } }
+        SetSlider("Camera Zoom", String.format(Locale.US, "%.2fx", settings.passthroughZoom), settings.passthroughZoom, 0.75f..1.6f) { v ->
+            onUpdate { it.setPassthroughZoom(v) }
+        }
+        SetSlider("Camera Offset X", String.format(Locale.US, "%+.2f", settings.passthroughOffsetX), settings.passthroughOffsetX, -0.25f..0.25f) { v ->
+            onUpdate { it.setPassthroughOffsetX(v) }
+        }
+        SetSlider("Camera Offset Y", String.format(Locale.US, "%+.2f", settings.passthroughOffsetY), settings.passthroughOffsetY, -0.25f..0.25f) { v ->
+            onUpdate { it.setPassthroughOffsetY(v) }
+        }
+        SetSlider("Camera Brightness", "${(settings.passthroughBrightness * 100).toInt()}%", settings.passthroughBrightness, 0.5f..1.5f) { v ->
+            onUpdate { it.setPassthroughBrightness(v) }
+        }
+        SetSlider("Background Dimming", "${(settings.passthroughDimming * 100).toInt()}%", settings.passthroughDimming, 0f..0.85f) { v ->
+            onUpdate { it.setPassthroughDimming(v) }
+        }
+
+        Text("VR Display, IPD & Sensors ($activeSensorLabel)", style = MaterialTheme.typography.titleMedium, color = NexPurple)
+        SetToggle("VR Stereoscopic Split", settings.vrModeEnabled) { v -> onUpdate { it.setVrMode(v) } }
+        SetToggle("Optical Barrel Distortion", settings.barrelDistortionEnabled) { v -> onUpdate { it.setBarrelDistortion(v) } }
+        SetToggle("Head-Anchored UI", settings.headAnchorUiEnabled) { v -> onUpdate { it.setHeadAnchorUi(v) } }
+        SetSlider("IPD Eye Separation", "${settings.ipdMm.toInt()} mm", settings.ipdMm, 55f..75f) { v ->
+            onUpdate { it.setIpdMm(v) }
+        }
+        SetSlider("Gyro Sensitivity", String.format(Locale.US, "%.2fx", settings.gyroSensitivity), settings.gyroSensitivity, 0.3f..2.5f) { v ->
+            onUpdate { it.setGyroSensitivity(v) }
+        }
+        OutlinedButton(onClick = onRecenter, border = BorderStroke(1.dp, NexCyan)) {
+            Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = NexCyan, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Recenter View", color = NexCyan, fontSize = 11.sp)
+        }
+
+        Text("Cinema, Audio & Performance", style = MaterialTheme.typography.titleMedium, color = NexCyan)
+        SetToggle("Hide Pointer in Cinema Mode", settings.cinemaHidePointer) { v -> onUpdate { it.setCinemaHidePointer(v) } }
+        SetSlider("Cinema Screen Size", "${(settings.cinemaScreenSize * 100).toInt()}%", settings.cinemaScreenSize, 0.6f..1.5f) { v ->
+            onUpdate { it.setCinemaScreenSize(v) }
+        }
+        SetSlider("Cinema Distance", String.format(Locale.US, "%.1f m", settings.cinemaScreenDistance), settings.cinemaScreenDistance, 2.0f..5.0f) { v ->
+            onUpdate { it.setCinemaScreenDistance(v) }
+        }
+        SetSlider("Master Audio Volume", "${(settings.audioVolume * 100).toInt()}%", settings.audioVolume, 0f..1f) { v ->
+            onUpdate { it.setAudioVolume(v) }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PerformancePreset.entries.forEach { preset ->
+                val active = settings.performancePreset == preset
+                Surface(
+                    color = if (active) NexCyan.copy(alpha = 0.22f) else NexBlack,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, if (active) NexCyan else NexBorder),
+                    modifier = Modifier.weight(1f).clickable { onUpdate { it.setPerformancePreset(preset) } }
+                ) {
+                    Text(
+                        text = preset.label.substringBefore(" "),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (active) NexCyan else NexTextSecondary,
+                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp)
+                    )
+                }
+            }
         }
 
         Button(
@@ -806,45 +753,26 @@ private fun SpatialSettingsCalibrationApp(
             colors = ButtonDefaults.buttonColors(containerColor = NexError.copy(alpha = 0.22f), contentColor = NexError),
             border = BorderStroke(1.dp, NexError)
         ) {
-            Text("Reset All Calibration", fontWeight = FontWeight.Bold)
+            Text("Reset Settings", fontWeight = FontWeight.Bold, fontSize = 11.sp)
         }
     }
 }
 
 @Composable
-private fun CalToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = NexTextPrimary, modifier = Modifier.weight(1f))
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = NexBlack, checkedTrackColor = NexCyan)
-        )
+private fun SetToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = NexTextPrimary, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedThumbColor = NexBlack, checkedTrackColor = NexCyan))
     }
 }
 
 @Composable
-private fun CalSlider(
-    label: String,
-    valueText: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit
-) {
+private fun SetSlider(label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = NexTextSecondary)
             Text(valueText, style = MaterialTheme.typography.labelMedium, color = NexCyan)
         }
-        Slider(
-            value = value,
-            onValueChange = onChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(thumbColor = NexCyan, activeTrackColor = NexCyan)
-        )
+        Slider(value = value, onValueChange = onChange, valueRange = range, colors = SliderDefaults.colors(thumbColor = NexCyan, activeTrackColor = NexCyan))
     }
 }

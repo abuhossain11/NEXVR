@@ -10,6 +10,7 @@ import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
 import com.nexvr.app.data.model.NexVrSettings
+import com.nexvr.app.data.model.RoomEnvironment
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -19,6 +20,11 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
 
+data class PassthroughProjectionInfo(
+    val aspectScaleX: Float = 1f,
+    val aspectScaleY: Float = 1f
+)
+
 private object PassthroughShaders {
     const val VERTEX = """#version 300 es
 precision highp float;
@@ -26,14 +32,11 @@ precision highp float;
 layout(location = 0) in vec2 aPosition;
 layout(location = 1) in vec2 aTexCoord;
 
-uniform mat4 uTexMatrix;
-out vec2 vUv;
 out vec2 vRawUv;
 
 void main() {
     gl_Position = vec4(aPosition, 0.0, 1.0);
     vRawUv = aTexCoord;
-    vUv = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;
 }
 """
 
@@ -41,12 +44,14 @@ void main() {
 #extension GL_OES_EGL_image_external_essl3 : require
 precision highp float;
 
-in vec2 vUv;
 in vec2 vRawUv;
 
 uniform samplerExternalOES uCameraTexture;
 uniform mat4 uTexMatrix;
 uniform float uPassthroughEnabled;
+uniform float uEnvId;
+uniform float uTimeSec;
+uniform vec2 uHeadAngles;
 uniform float uZoom;
 uniform vec2 uOffset;
 uniform float uBrightness;
@@ -57,6 +62,61 @@ uniform float uLensShiftX;
 
 out vec4 fragColor;
 
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+vec3 renderEnvironment(vec2 uv, float envId) {
+    // Shift sky/horizon smoothly with head orientation
+    vec2 p = uv + vec2(uHeadAngles.x * 0.12, uHeadAngles.y * 0.12);
+    float y = p.y;
+
+    if (envId < 1.5) {
+        // 1: Starry Night
+        vec3 sky = mix(vec3(0.02, 0.03, 0.08), vec3(0.006, 0.008, 0.022), smoothstep(0.2, 0.95, y));
+        vec2 grid = floor(p * 140.0);
+        vec2 f = fract(p * 140.0) - 0.5;
+        float n = hash21(grid);
+        float star = smoothstep(0.18, 0.0, length(f)) * step(0.965, n) * (0.65 + 0.35 * sin(uTimeSec * 2.5 + n * 40.0));
+        float ground = 1.0 - smoothstep(0.28, 0.34, y);
+        vec3 groundCol = vec3(0.025, 0.022, 0.04);
+        return mix(sky + vec3(0.85, 0.92, 1.0) * star, groundCol, ground);
+    } else if (envId < 2.5) {
+        // 2: Aurora Lake
+        vec3 sky = mix(vec3(0.02, 0.08, 0.14), vec3(0.01, 0.02, 0.06), smoothstep(0.35, 1.0, y));
+        float wave = sin(p.x * 7.0 + uTimeSec * 0.5) * 0.06 + cos(p.x * 11.0 - uTimeSec * 0.3) * 0.04;
+        float aurora = exp(-abs(y - 0.64 - wave) * 14.0);
+        vec3 auroraCol = mix(vec3(0.0, 0.85, 0.68), vec3(0.45, 0.30, 0.95), sin(p.x * 3.0) * 0.5 + 0.5);
+        float lake = 1.0 - smoothstep(0.34, 0.38, y);
+        vec3 refl = mix(vec3(0.015, 0.04, 0.08), auroraCol * 0.35, aurora);
+        return mix(sky + auroraCol * aurora * 0.7, refl, lake);
+    } else if (envId < 3.5) {
+        // 3: Sunset Coast
+        vec3 horizon = mix(vec3(0.95, 0.42, 0.25), vec3(0.18, 0.12, 0.36), smoothstep(0.36, 0.92, y));
+        float sunDist = length((p - vec2(0.5, 0.46)) * vec2(1.4, 1.0));
+        float sun = smoothstep(0.14, 0.11, sunDist);
+        float ocean = 1.0 - smoothstep(0.34, 0.37, y);
+        vec3 water = vec3(0.05, 0.09, 0.19) + vec3(0.9, 0.45, 0.2) * exp(-abs(p.x - 0.5) * 10.0) * 0.45;
+        return mix(horizon + vec3(1.0, 0.78, 0.42) * sun, water, ocean);
+    } else if (envId < 4.5) {
+        // 4: Snowy Peaks
+        vec3 sky = mix(vec3(0.14, 0.22, 0.38), vec3(0.03, 0.05, 0.12), smoothstep(0.35, 1.0, y));
+        float ridge = 0.36 + 0.09 * abs(sin(p.x * 6.5)) + 0.04 * cos(p.x * 15.0);
+        float mountain = 1.0 - smoothstep(ridge - 0.01, ridge + 0.01, y);
+        vec3 snow = mix(vec3(0.58, 0.68, 0.85), vec3(0.88, 0.93, 1.0), smoothstep(0.30, ridge, y));
+        return mix(sky, snow, mountain);
+    } else {
+        // 5: Cyber Grid (dark theater/grid)
+        vec3 bg = vec3(0.015, 0.02, 0.045);
+        float floorMask = 1.0 - smoothstep(0.32, 0.38, y);
+        vec2 g = abs(fract(vec2(p.x * 16.0, (0.4 - y) * 24.0) - 0.5) - 0.5) / 0.05;
+        float line = (1.0 - min(min(g.x, g.y), 1.0)) * floorMask * 0.5;
+        return bg + vec3(0.0, 0.78, 1.0) * line;
+    }
+}
+
 vec2 applyBarrel(vec2 uv, float shiftX) {
     vec2 center = vec2(0.5 + shiftX, 0.5);
     vec2 delta = (uv - center) * 2.0;
@@ -66,30 +126,29 @@ vec2 applyBarrel(vec2 uv, float shiftX) {
 }
 
 void main() {
-    if (uPassthroughEnabled < 0.5) {
-        // Dark futuristic space backdrop when camera passthrough is toggled off
-        float gridDist = length(vRawUv - 0.5);
-        vec3 space = mix(vec3(0.03, 0.045, 0.095), vec3(0.015, 0.018, 0.035), gridDist * 1.4);
-        fragColor = vec4(space, 1.0);
-        return;
-    }
-
     vec2 baseUv = vRawUv;
     float vignette = 1.0;
     if (uBarrelEnabled > 0.5) {
         baseUv = applyBarrel(vRawUv, uLensShiftX);
         if (baseUv.x < 0.0 || baseUv.x > 1.0 || baseUv.y < 0.0 || baseUv.y > 1.0) {
-            fragColor = vec4(0.015, 0.018, 0.028, 1.0);
+            fragColor = vec4(0.012, 0.014, 0.024, 1.0);
             return;
         }
         vec2 edge = abs(baseUv - 0.5) * 2.0;
         vignette = 1.0 - smoothstep(0.88, 1.02, max(edge.x, edge.y));
     }
 
+    if (uPassthroughEnabled < 0.5 || uEnvId > 0.5) {
+        float envToDraw = uEnvId > 0.5 ? uEnvId : 5.0;
+        vec3 envColor = renderEnvironment(baseUv, envToDraw) * (1.0 - uDimming * 0.65) * vignette;
+        fragColor = vec4(envColor, 1.0);
+        return;
+    }
+
     // Center-crop aspect compensation + user zoom + alignment offset
     vec2 centered = (baseUv - 0.5) * uAspectScale / max(uZoom, 0.5) + 0.5 + uOffset;
     if (centered.x < 0.0 || centered.x > 1.0 || centered.y < 0.0 || centered.y > 1.0) {
-        fragColor = vec4(0.015, 0.018, 0.03, 1.0);
+        fragColor = vec4(0.012, 0.015, 0.026, 1.0);
         return;
     }
 
@@ -103,6 +162,7 @@ void main() {
 
 class CameraPassthroughRenderer(
     private val onSurfaceTextureReady: (SurfaceTexture) -> Unit,
+    private val onProjectionUpdated: ((PassthroughProjectionInfo) -> Unit)? = null,
     private val onFpsSample: ((Int) -> Unit)? = null
 ) : GLSurfaceView.Renderer {
 
@@ -111,6 +171,15 @@ class CameraPassthroughRenderer(
 
     @Volatile
     var settings: NexVrSettings = NexVrSettings.DEFAULT
+
+    @Volatile
+    var cinemaDarkTheaterActive: Boolean = false
+
+    @Volatile
+    var headYawRad: Float = 0f
+
+    @Volatile
+    var headPitchRad: Float = 0f
 
     @Volatile
     private var cameraWidth = 1280
@@ -128,19 +197,23 @@ class CameraPassthroughRenderer(
     private var iboId = 0
 
     private val texMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
+    private val startNs = System.nanoTime()
 
     private var fpsCount = 0
     private var fpsStartNs = 0L
+    private var lastReportedScaleX = -1f
+    private var lastReportedScaleY = -1f
 
     fun updateCameraDimensions(width: Int, height: Int) {
         if (width > 0 && height > 0) {
             cameraWidth = width
             cameraHeight = height
+            notifyProjectionIfChanged()
         }
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES30.glClearColor(0.02f, 0.024f, 0.045f, 1f)
+        GLES30.glClearColor(0.015f, 0.018f, 0.032f, 1f)
         program = createProgram(PassthroughShaders.VERTEX, PassthroughShaders.FRAGMENT)
 
         val texs = IntArray(1)
@@ -187,6 +260,7 @@ class CameraPassthroughRenderer(
         viewportWidth = width.coerceAtLeast(1)
         viewportHeight = height.coerceAtLeast(1)
         GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
+        notifyProjectionIfChanged()
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -202,6 +276,21 @@ class CameraPassthroughRenderer(
         if (program == 0) return
 
         val cfg = settings
+        if (cinemaDarkTheaterActive) {
+            // Clean dark cinema theater void
+            GLES30.glClearColor(0.01f, 0.012f, 0.022f, 1f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            updateFps()
+            return
+        }
+
+        val timeSec = ((System.nanoTime() - startNs) * 1e-9).toFloat()
+        val envId = if (cfg.roomEnvironment != RoomEnvironment.MY_ROOM) {
+            cfg.roomEnvironment.shaderId.toFloat()
+        } else {
+            0f
+        }
+
         GLES30.glUseProgram(program)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexId)
@@ -212,6 +301,9 @@ class CameraPassthroughRenderer(
             GLES30.glGetUniformLocation(program, "uPassthroughEnabled"),
             if (cfg.passthroughEnabled) 1f else 0f
         )
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uEnvId"), envId)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uTimeSec"), timeSec)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uHeadAngles"), headYawRad, headPitchRad)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uZoom"), cfg.passthroughZoom)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uBrightness"), cfg.passthroughBrightness)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uDimming"), cfg.passthroughDimming)
@@ -251,6 +343,18 @@ class CameraPassthroughRenderer(
         }
 
         updateFps()
+    }
+
+    private fun notifyProjectionIfChanged() {
+        val eyeW = if (settings.vrModeEnabled) (viewportWidth / 2).coerceAtLeast(1) else viewportWidth
+        val (sx, sy) = computeAspectScale(eyeW, viewportHeight)
+        if (abs(sx - lastReportedScaleX) > 0.005f || abs(sy - lastReportedScaleY) > 0.005f) {
+            lastReportedScaleX = sx
+            lastReportedScaleY = sy
+            onProjectionUpdated?.let { cb ->
+                mainHandler.post { cb(PassthroughProjectionInfo(sx, sy)) }
+            }
+        }
     }
 
     private fun computeAspectScale(viewW: Int, viewH: Int): Pair<Float, Float> {
@@ -353,6 +457,7 @@ class CameraPassthroughRenderer(
 class MrPassthroughGlView(
     context: Context,
     onSurfaceTextureReady: (SurfaceTexture) -> Unit,
+    onProjectionUpdated: ((PassthroughProjectionInfo) -> Unit)? = null,
     onFpsSample: ((Int) -> Unit)? = null
 ) : GLSurfaceView(context) {
 
@@ -363,14 +468,16 @@ class MrPassthroughGlView(
         preserveEGLContextOnPause = true
         renderer = CameraPassthroughRenderer(
             onSurfaceTextureReady = onSurfaceTextureReady,
+            onProjectionUpdated = onProjectionUpdated,
             onFpsSample = onFpsSample
         )
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 
-    fun applySettings(settings: NexVrSettings) {
+    fun applySettings(settings: NexVrSettings, cinemaActive: Boolean = false) {
         renderer.settings = settings
+        renderer.cinemaDarkTheaterActive = cinemaActive
     }
 
     fun releaseRenderer() {

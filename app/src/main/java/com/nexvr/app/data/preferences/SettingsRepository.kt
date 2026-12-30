@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.nexvr.app.data.model.NexVrSettings
 import com.nexvr.app.data.model.PerformancePreset
+import com.nexvr.app.data.model.RoomEnvironment
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -36,22 +37,32 @@ class SettingsRepository(private val context: Context) {
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
 
         val PASSTHROUGH_ENABLED = booleanPreferencesKey("passthrough_enabled")
+        val ROOM_ENVIRONMENT = stringPreferencesKey("room_environment")
         val PASSTHROUGH_ZOOM = floatPreferencesKey("passthrough_zoom")
         val PASSTHROUGH_OFFSET_X = floatPreferencesKey("passthrough_offset_x")
         val PASSTHROUGH_OFFSET_Y = floatPreferencesKey("passthrough_offset_y")
         val PASSTHROUGH_BRIGHTNESS = floatPreferencesKey("passthrough_brightness")
         val PASSTHROUGH_DIMMING = floatPreferencesKey("passthrough_dimming")
 
-        val UI_SCALE = floatPreferencesKey("ui_scale")
+        val WINDOW_DISTANCE = floatPreferencesKey("window_distance_meters")
+        val WINDOW_SCALE = floatPreferencesKey("window_scale")
+        val INTERFACE_OFFSET_X = floatPreferencesKey("interface_offset_x")
+        val INTERFACE_OFFSET_Y = floatPreferencesKey("interface_offset_y")
         val UI_CONVERGENCE = floatPreferencesKey("ui_convergence_offset")
         val HEAD_ANCHOR_UI = booleanPreferencesKey("head_anchor_ui_enabled")
 
         val HAND_TRACKING = booleanPreferencesKey("hand_tracking_enabled")
         val SHOW_HAND_SKELETON = booleanPreferencesKey("show_hand_skeleton")
+        val POINTER_VISIBLE = booleanPreferencesKey("pointer_visible")
+        val MIRROR_HAND_X = booleanPreferencesKey("mirror_hand_x")
         val POINTER_SMOOTHING = floatPreferencesKey("pointer_smoothing")
         val PINCH_THRESHOLD = floatPreferencesKey("pinch_threshold")
         val OPEN_PALM_HOLD_MS = longPreferencesKey("open_palm_hold_ms")
         val TWO_HAND_RESIZE = booleanPreferencesKey("two_hand_resize_enabled")
+
+        val CINEMA_SCREEN_SIZE = floatPreferencesKey("cinema_screen_size")
+        val CINEMA_SCREEN_DISTANCE = floatPreferencesKey("cinema_screen_distance")
+        val CINEMA_HIDE_POINTER = booleanPreferencesKey("cinema_hide_pointer")
     }
 
     val settingsFlow: Flow<NexVrSettings> = context.settingsDataStore.data.map { prefs ->
@@ -79,6 +90,7 @@ class SettingsRepository(private val context: Context) {
             autoDetectFormat = prefs[Keys.AUTO_DETECT_FORMAT] ?: NexVrSettings.DEFAULT.autoDetectFormat,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: NexVrSettings.DEFAULT.keepScreenOn,
             passthroughEnabled = prefs[Keys.PASSTHROUGH_ENABLED] ?: NexVrSettings.DEFAULT.passthroughEnabled,
+            roomEnvironment = RoomEnvironment.fromName(prefs[Keys.ROOM_ENVIRONMENT]),
             passthroughZoom = (prefs[Keys.PASSTHROUGH_ZOOM] ?: NexVrSettings.DEFAULT.passthroughZoom)
                 .coerceIn(0.75f, 1.6f),
             passthroughOffsetX = (prefs[Keys.PASSTHROUGH_OFFSET_X] ?: NexVrSettings.DEFAULT.passthroughOffsetX)
@@ -89,19 +101,33 @@ class SettingsRepository(private val context: Context) {
                 ?: NexVrSettings.DEFAULT.passthroughBrightness).coerceIn(0.5f, 1.5f),
             passthroughDimming = (prefs[Keys.PASSTHROUGH_DIMMING]
                 ?: NexVrSettings.DEFAULT.passthroughDimming).coerceIn(0.0f, 0.85f),
-            uiScale = (prefs[Keys.UI_SCALE] ?: NexVrSettings.DEFAULT.uiScale).coerceIn(0.72f, 1.25f),
+            windowDistanceMeters = (prefs[Keys.WINDOW_DISTANCE] ?: NexVrSettings.DEFAULT.windowDistanceMeters)
+                .coerceIn(1.1f, 3.0f),
+            windowScale = (prefs[Keys.WINDOW_SCALE] ?: NexVrSettings.DEFAULT.windowScale)
+                .coerceIn(0.60f, 1.15f),
+            interfaceOffsetX = (prefs[Keys.INTERFACE_OFFSET_X] ?: NexVrSettings.DEFAULT.interfaceOffsetX)
+                .coerceIn(-0.15f, 0.15f),
+            interfaceOffsetY = (prefs[Keys.INTERFACE_OFFSET_Y] ?: NexVrSettings.DEFAULT.interfaceOffsetY)
+                .coerceIn(-0.15f, 0.15f),
             uiConvergenceOffset = (prefs[Keys.UI_CONVERGENCE] ?: NexVrSettings.DEFAULT.uiConvergenceOffset)
                 .coerceIn(-0.04f, 0.06f),
             headAnchorUiEnabled = prefs[Keys.HEAD_ANCHOR_UI] ?: NexVrSettings.DEFAULT.headAnchorUiEnabled,
             handTrackingEnabled = prefs[Keys.HAND_TRACKING] ?: NexVrSettings.DEFAULT.handTrackingEnabled,
             showHandSkeleton = prefs[Keys.SHOW_HAND_SKELETON] ?: NexVrSettings.DEFAULT.showHandSkeleton,
+            pointerVisible = prefs[Keys.POINTER_VISIBLE] ?: NexVrSettings.DEFAULT.pointerVisible,
+            mirrorHandX = prefs[Keys.MIRROR_HAND_X] ?: NexVrSettings.DEFAULT.mirrorHandX,
             pointerSmoothing = (prefs[Keys.POINTER_SMOOTHING] ?: NexVrSettings.DEFAULT.pointerSmoothing)
                 .coerceIn(0.15f, 0.85f),
             pinchThreshold = (prefs[Keys.PINCH_THRESHOLD] ?: NexVrSettings.DEFAULT.pinchThreshold)
                 .coerceIn(0.22f, 0.52f),
             openPalmHoldMs = (prefs[Keys.OPEN_PALM_HOLD_MS] ?: NexVrSettings.DEFAULT.openPalmHoldMs)
                 .coerceIn(250L, 1200L),
-            twoHandResizeEnabled = prefs[Keys.TWO_HAND_RESIZE] ?: NexVrSettings.DEFAULT.twoHandResizeEnabled
+            twoHandResizeEnabled = prefs[Keys.TWO_HAND_RESIZE] ?: NexVrSettings.DEFAULT.twoHandResizeEnabled,
+            cinemaScreenSize = (prefs[Keys.CINEMA_SCREEN_SIZE] ?: NexVrSettings.DEFAULT.cinemaScreenSize)
+                .coerceIn(0.60f, 1.50f),
+            cinemaScreenDistance = (prefs[Keys.CINEMA_SCREEN_DISTANCE]
+                ?: NexVrSettings.DEFAULT.cinemaScreenDistance).coerceIn(2.0f, 5.0f),
+            cinemaHidePointer = prefs[Keys.CINEMA_HIDE_POINTER] ?: NexVrSettings.DEFAULT.cinemaHidePointer
         )
     }
 
@@ -122,22 +148,35 @@ class SettingsRepository(private val context: Context) {
     suspend fun setKeepScreenOn(enabled: Boolean) = update { it[Keys.KEEP_SCREEN_ON] = enabled }
 
     suspend fun setPassthroughEnabled(enabled: Boolean) = update { it[Keys.PASSTHROUGH_ENABLED] = enabled }
+    suspend fun setRoomEnvironment(env: RoomEnvironment) = update {
+        it[Keys.ROOM_ENVIRONMENT] = env.name
+        it[Keys.PASSTHROUGH_ENABLED] = (env == RoomEnvironment.MY_ROOM)
+    }
     suspend fun setPassthroughZoom(value: Float) = update { it[Keys.PASSTHROUGH_ZOOM] = value.coerceIn(0.75f, 1.6f) }
     suspend fun setPassthroughOffsetX(value: Float) = update { it[Keys.PASSTHROUGH_OFFSET_X] = value.coerceIn(-0.25f, 0.25f) }
     suspend fun setPassthroughOffsetY(value: Float) = update { it[Keys.PASSTHROUGH_OFFSET_Y] = value.coerceIn(-0.25f, 0.25f) }
     suspend fun setPassthroughBrightness(value: Float) = update { it[Keys.PASSTHROUGH_BRIGHTNESS] = value.coerceIn(0.5f, 1.5f) }
     suspend fun setPassthroughDimming(value: Float) = update { it[Keys.PASSTHROUGH_DIMMING] = value.coerceIn(0.0f, 0.85f) }
 
-    suspend fun setUiScale(value: Float) = update { it[Keys.UI_SCALE] = value.coerceIn(0.72f, 1.25f) }
+    suspend fun setWindowDistanceMeters(value: Float) = update { it[Keys.WINDOW_DISTANCE] = value.coerceIn(1.1f, 3.0f) }
+    suspend fun setWindowScale(value: Float) = update { it[Keys.WINDOW_SCALE] = value.coerceIn(0.60f, 1.15f) }
+    suspend fun setInterfaceOffsetX(value: Float) = update { it[Keys.INTERFACE_OFFSET_X] = value.coerceIn(-0.15f, 0.15f) }
+    suspend fun setInterfaceOffsetY(value: Float) = update { it[Keys.INTERFACE_OFFSET_Y] = value.coerceIn(-0.15f, 0.15f) }
     suspend fun setUiConvergenceOffset(value: Float) = update { it[Keys.UI_CONVERGENCE] = value.coerceIn(-0.04f, 0.06f) }
     suspend fun setHeadAnchorUiEnabled(enabled: Boolean) = update { it[Keys.HEAD_ANCHOR_UI] = enabled }
 
     suspend fun setHandTrackingEnabled(enabled: Boolean) = update { it[Keys.HAND_TRACKING] = enabled }
     suspend fun setShowHandSkeleton(enabled: Boolean) = update { it[Keys.SHOW_HAND_SKELETON] = enabled }
+    suspend fun setPointerVisible(enabled: Boolean) = update { it[Keys.POINTER_VISIBLE] = enabled }
+    suspend fun setMirrorHandX(enabled: Boolean) = update { it[Keys.MIRROR_HAND_X] = enabled }
     suspend fun setPointerSmoothing(value: Float) = update { it[Keys.POINTER_SMOOTHING] = value.coerceIn(0.15f, 0.85f) }
     suspend fun setPinchThreshold(value: Float) = update { it[Keys.PINCH_THRESHOLD] = value.coerceIn(0.22f, 0.52f) }
     suspend fun setOpenPalmHoldMs(value: Long) = update { it[Keys.OPEN_PALM_HOLD_MS] = value.coerceIn(250L, 1200L) }
     suspend fun setTwoHandResizeEnabled(enabled: Boolean) = update { it[Keys.TWO_HAND_RESIZE] = enabled }
+
+    suspend fun setCinemaScreenSize(value: Float) = update { it[Keys.CINEMA_SCREEN_SIZE] = value.coerceIn(0.60f, 1.50f) }
+    suspend fun setCinemaScreenDistance(value: Float) = update { it[Keys.CINEMA_SCREEN_DISTANCE] = value.coerceIn(2.0f, 5.0f) }
+    suspend fun setCinemaHidePointer(enabled: Boolean) = update { it[Keys.CINEMA_HIDE_POINTER] = enabled }
 
     suspend fun resetToDefaults() {
         context.settingsDataStore.edit { it.clear() }

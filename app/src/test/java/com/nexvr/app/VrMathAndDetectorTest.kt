@@ -1,5 +1,6 @@
 package com.nexvr.app
 
+import com.nexvr.app.data.model.NexVrSettings
 import com.nexvr.app.data.model.StereoMode
 import com.nexvr.app.data.model.VideoFormatDetector
 import com.nexvr.app.data.model.VrProjectionMode
@@ -162,6 +163,25 @@ class VrMathAndDetectorTest {
 
         mgr.closeWindow(win.id)
         assertTrue(mgr.state.value.windows.isEmpty())
+
+        mgr.enterCinemaMode()
+        assertTrue(mgr.state.value.cinema.active)
+        assertTrue(mgr.state.value.cinema.controlsVisible)
+        mgr.setCinemaControlsVisible(false)
+        assertFalse(mgr.state.value.cinema.controlsVisible)
+        mgr.exitCinemaMode()
+        assertFalse(mgr.state.value.cinema.active)
+    }
+
+    @Test
+    fun windowDistanceSettings_scaleComfortably() {
+        val near = NexVrSettings(windowDistanceMeters = 1.1f, windowScale = 1.0f)
+        val defaultCfg = NexVrSettings.DEFAULT
+        val far = NexVrSettings(windowDistanceMeters = 3.0f, windowScale = 0.8f)
+
+        assertTrue(near.effectiveUiScale > defaultCfg.effectiveUiScale)
+        assertTrue(defaultCfg.effectiveUiScale > far.effectiveUiScale)
+        assertTrue(defaultCfg.effectiveUiScale < 0.90f)
     }
 
     private fun fakeHand(

@@ -165,10 +165,11 @@ object VrMath {
         aspectRatio: Float = 16f / 9f,
         distance: Float = 2.8f,
         curveStrength: Float = 0.35f,
-        segments: Int = 36
+        segments: Int = 36,
+        screenScale: Float = 1.0f
     ): MeshData {
         val safeAspect = aspectRatio.coerceIn(0.5f, 3.6f)
-        val screenHeight = 1.85f
+        val screenHeight = 1.85f * screenScale.coerceIn(0.5f, 1.8f)
         val screenWidth = screenHeight * safeAspect
         val safeSegs = segments.coerceIn(4, 72)
 

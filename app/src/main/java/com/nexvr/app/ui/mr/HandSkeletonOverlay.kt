@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.nexvr.app.mr.hand.GestureState
@@ -26,6 +27,7 @@ fun HandSkeletonOverlay(
     snapshot: HandTrackingSnapshot,
     gesture: GestureState,
     showSkeleton: Boolean,
+    showPointer: Boolean,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -50,7 +52,7 @@ fun HandSkeletonOverlay(
             }
             val cx = (activeHand?.palmCenter?.x ?: gesture.pointerX) * w
             val cy = (activeHand?.palmCenter?.y ?: gesture.pointerY) * h
-            val radius = 34f
+            val radius = 32f
             drawArc(
                 color = NexCyan,
                 startAngle = -90f,
@@ -63,7 +65,7 @@ fun HandSkeletonOverlay(
         }
 
         // Two-hand resize bridge line
-        if (gesture.twoHandActive && snapshot.leftHand != null && snapshot.rightHand != null) {
+        if (showPointer && gesture.twoHandActive && snapshot.leftHand != null && snapshot.rightHand != null) {
             val lPos = Offset(snapshot.leftHand.indexTip.x * w, snapshot.leftHand.indexTip.y * h)
             val rPos = Offset(snapshot.rightHand.indexTip.x * w, snapshot.rightHand.indexTip.y * h)
             drawLine(
@@ -73,35 +75,37 @@ fun HandSkeletonOverlay(
                 strokeWidth = 3.5f,
                 cap = StrokeCap.Round
             )
-            drawCircle(color = NexMagenta, radius = 11f, center = lPos)
-            drawCircle(color = NexMagenta, radius = 11f, center = rPos)
+            drawCircle(color = NexMagenta, radius = 10f, center = lPos)
+            drawCircle(color = NexMagenta, radius = 10f, center = rPos)
         }
 
-        // Stabilized spatial pointer cursor
-        if (gesture.pointerActive) {
+        // Crisp holographic ring cursor following stabilized fingertip
+        if (showPointer && gesture.pointerActive) {
             val px = gesture.pointerX * w
             val py = gesture.pointerY * h
-            val cursorColor = when (gesture.activeGesture) {
+            val ringRadius = if (gesture.isPinching) 10f else 14f
+            val accent = when (gesture.activeGesture) {
                 HandGestureType.PINCHING -> NexSuccess
                 HandGestureType.TWO_HAND_RESIZE -> NexMagenta
-                HandGestureType.OPEN_PALM -> NexCyan
-                else -> NexTextPrimary
+                else -> NexCyan
             }
-            val ringRadius = if (gesture.isPinching) 12f else 18f
+            // Outer dark halo for contrast
             drawCircle(
-                color = cursorColor.copy(alpha = 0.25f),
-                radius = ringRadius + 7f,
+                color = Color(0xAA05060A),
+                radius = ringRadius + 3f,
                 center = Offset(px, py)
             )
+            // White primary ring
             drawCircle(
-                color = cursorColor,
+                color = NexTextPrimary,
                 radius = ringRadius,
                 center = Offset(px, py),
-                style = Stroke(width = 3f)
+                style = Stroke(width = 3.5f)
             )
+            // Colored inner dot
             drawCircle(
-                color = if (gesture.isPinching) NexSuccess else NexCyan,
-                radius = 4.5f,
+                color = accent,
+                radius = if (gesture.isPinching) 5.5f else 4f,
                 center = Offset(px, py)
             )
         }
@@ -117,52 +121,52 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTrackedHand(
     val pts = hand.landmarks
     if (pts.size < 21) return
 
+    // Translucent filled palm polygon so the user clearly sees their virtual palm
+    val palmPath = Path().apply {
+        moveTo(pts[0].x * w, pts[0].y * h)
+        lineTo(pts[1].x * w, pts[1].y * h)
+        lineTo(pts[5].x * w, pts[5].y * h)
+        lineTo(pts[9].x * w, pts[9].y * h)
+        lineTo(pts[13].x * w, pts[13].y * h)
+        lineTo(pts[17].x * w, pts[17].y * h)
+        close()
+    }
+    drawPath(palmPath, color = accent.copy(alpha = 0.16f))
+
     // Draw bones
     HandConnections.BONES.forEach { (startIdx, endIdx) ->
         val a = pts[startIdx]
         val b = pts[endIdx]
         drawLine(
-            color = accent.copy(alpha = 0.78f),
+            color = accent.copy(alpha = 0.88f),
             start = Offset(a.x * w, a.y * h),
             end = Offset(b.x * w, b.y * h),
-            strokeWidth = 3f,
+            strokeWidth = 3.2f,
             cap = StrokeCap.Round
         )
     }
 
-    // Draw joints
+    // Draw articulated joints
     val tipIndices = setOf(4, 8, 12, 16, 20)
     pts.forEachIndexed { idx, lm ->
         val center = Offset(lm.x * w, lm.y * h)
         if (idx in tipIndices) {
-            drawCircle(
-                color = if (idx == 8 || idx == 4) NexTextPrimary else accent,
-                radius = 6f,
-                center = center
-            )
-            drawCircle(
-                color = accent.copy(alpha = 0.35f),
-                radius = 11f,
-                center = center
-            )
+            drawCircle(color = accent.copy(alpha = 0.35f), radius = 11f, center = center)
+            drawCircle(color = NexTextPrimary, radius = 5.5f, center = center)
         } else {
-            drawCircle(
-                color = accent,
-                radius = 3.2f,
-                center = center
-            )
+            drawCircle(color = accent, radius = 3.4f, center = center)
         }
     }
 
     // Pinch feedback link between thumb tip (4) and index tip (8)
     val thumb = Offset(hand.thumbTip.x * w, hand.thumbTip.y * h)
     val index = Offset(hand.indexTip.x * w, hand.indexTip.y * h)
-    val pinchColor = if (hand.isPinching) NexSuccess else accent.copy(alpha = 0.45f)
+    val pinchColor = if (hand.isPinching) NexSuccess else accent.copy(alpha = 0.50f)
     drawLine(
         color = pinchColor,
         start = thumb,
         end = index,
-        strokeWidth = if (hand.isPinching) 4.5f else 1.8f,
+        strokeWidth = if (hand.isPinching) 5f else 2f,
         cap = StrokeCap.Round
     )
 }

@@ -1,5 +1,8 @@
 package com.nexvr.app.mr.spatial
 
+import com.nexvr.app.data.model.StereoMode
+import com.nexvr.app.data.model.VideoItem
+import com.nexvr.app.data.model.VrProjectionMode
 import com.nexvr.app.mr.hand.GestureState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,24 +15,50 @@ enum class VirtualAppType(
     val defaultWidth: Float,
     val defaultHeight: Float
 ) {
-    BROWSER("Web Browser", "Embedded spatial browser", 0.72f, 0.70f),
-    YOUTUBE("YouTube", "Web video experience", 0.74f, 0.72f),
-    MEDIA_PLAYER("Media Player", "360° / 180° / 3D VR cinema", 0.70f, 0.68f),
-    GALLERY("Gallery", "Photos on device", 0.70f, 0.68f),
-    FILE_MANAGER("File Manager", "Local storage browser", 0.68f, 0.68f),
-    APPLICATIONS("Applications", "Installed Android apps", 0.68f, 0.68f),
-    SETTINGS("Settings & Calibration", "Passthrough, optics & gestures", 0.72f, 0.74f)
+    // Work
+    NOTES("Notes", "Persistent spatial notepad", 0.54f, 0.52f),
+    CALCULATOR("Calculator", "Scientific & quick math", 0.44f, 0.58f),
+    SCRIPT("Script", "Auto-scrolling teleprompter", 0.56f, 0.54f),
+    KEYBOARD("Keyboard", "Spatial virtual keyboard", 0.64f, 0.42f),
+    CLOCK("Clock", "Time & stopwatch", 0.46f, 0.44f),
+
+    // Explore
+    GALLERY("Photo", "Device photo gallery", 0.58f, 0.56f),
+    MAGNIFIER("Magnifier", "Rear camera zoom loupe", 0.52f, 0.52f),
+    GAMES("Games", "Hand-tracked VR mini-games", 0.60f, 0.60f),
+    ROOM_DECOR("Room Decor", "VR spaces & passthrough", 0.60f, 0.56f),
+    RECORD("Record", "Screen capture & tools", 0.50f, 0.44f),
+    MARVEL_HERO("Marvel 3D", "Interactive 3D hero showcase", 0.58f, 0.60f),
+
+    // Phone & Dock
+    CONTROLS("Controls", "Quick distance, audio & optics", 0.54f, 0.56f),
+    SETTINGS("Settings", "Full NEXVR configuration", 0.60f, 0.62f),
+    YOUTUBE("YouTube", "Web video experience", 0.62f, 0.60f),
+    BROWSER("Browser", "Embedded web browser", 0.62f, 0.60f),
+    MEDIA_PLAYER("Media Player", "Local 360° / 180° / 3D videos", 0.58f, 0.58f),
+    CLIPBOARD("Copy", "Clipboard manager", 0.52f, 0.50f),
+    TRANSLATE("Translate", "Quick phrase & web translate", 0.56f, 0.56f),
+    FILE_MANAGER("Files", "Local storage browser", 0.56f, 0.56f),
+    APPLICATIONS("Apps", "Installed Android apps", 0.58f, 0.58f)
 }
 
 data class SpatialWindow(
     val id: String,
     val appType: VirtualAppType,
     val title: String,
-    val x: Float,      // Normalized top-left [0..1] in eye viewport
-    val y: Float,      // Normalized top-left [0..1] in eye viewport
-    val width: Float,  // Normalized width [0.38..0.94]
-    val height: Float, // Normalized height [0.38..0.90]
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
     val zOrder: Int
+)
+
+data class CinemaSessionState(
+    val active: Boolean = false,
+    val controlsVisible: Boolean = true,
+    val videoItem: VideoItem? = null,
+    val projectionMode: VrProjectionMode = VrProjectionMode.CINEMA_CURVED,
+    val stereoMode: StereoMode = StereoMode.MONO
 )
 
 data class SpatialWorkspaceState(
@@ -37,7 +66,8 @@ data class SpatialWorkspaceState(
     val activeWindowId: String? = null,
     val isDashboardVisible: Boolean = true,
     val activeDragWindowId: String? = null,
-    val activeResizeWindowId: String? = null
+    val activeResizeWindowId: String? = null,
+    val cinema: CinemaSessionState = CinemaSessionState()
 )
 
 class SpatialWindowManager {
@@ -50,11 +80,82 @@ class SpatialWindowManager {
     private var resizingWindowId: String? = null
 
     fun toggleDashboard() {
-        _state.update { it.copy(isDashboardVisible = !it.isDashboardVisible) }
+        _state.update { current ->
+            if (current.cinema.active) {
+                current.copy(
+                    cinema = current.cinema.copy(controlsVisible = !current.cinema.controlsVisible)
+                )
+            } else {
+                current.copy(isDashboardVisible = !current.isDashboardVisible)
+            }
+        }
     }
 
     fun setDashboardVisible(visible: Boolean) {
         _state.update { it.copy(isDashboardVisible = visible) }
+    }
+
+    fun enterCinemaMode(
+        videoItem: VideoItem? = null,
+        projectionMode: VrProjectionMode = videoItem?.projectionMode ?: VrProjectionMode.CINEMA_CURVED,
+        stereoMode: StereoMode = videoItem?.stereoMode ?: StereoMode.MONO
+    ) {
+        _state.update {
+            it.copy(
+                isDashboardVisible = false,
+                cinema = CinemaSessionState(
+                    active = true,
+                    controlsVisible = videoItem == null, // Hide controls/pointer immediately once playing!
+                    videoItem = videoItem,
+                    projectionMode = projectionMode,
+                    stereoMode = stereoMode
+                )
+            )
+        }
+    }
+
+    fun setCinemaControlsVisible(visible: Boolean) {
+        _state.update {
+            if (!it.cinema.active) it else it.copy(cinema = it.cinema.copy(controlsVisible = visible))
+        }
+    }
+
+    fun updateCinemaMedia(
+        videoItem: VideoItem,
+        projectionMode: VrProjectionMode = videoItem.projectionMode,
+        stereoMode: StereoMode = videoItem.stereoMode
+    ) {
+        _state.update {
+            it.copy(
+                cinema = it.cinema.copy(
+                    videoItem = videoItem,
+                    projectionMode = projectionMode,
+                    stereoMode = stereoMode,
+                    controlsVisible = false
+                )
+            )
+        }
+    }
+
+    fun setCinemaProjection(projectionMode: VrProjectionMode) {
+        _state.update {
+            it.copy(cinema = it.cinema.copy(projectionMode = projectionMode))
+        }
+    }
+
+    fun setCinemaStereo(stereoMode: StereoMode) {
+        _state.update {
+            it.copy(cinema = it.cinema.copy(stereoMode = stereoMode))
+        }
+    }
+
+    fun exitCinemaMode() {
+        _state.update {
+            it.copy(
+                cinema = CinemaSessionState(active = false),
+                isDashboardVisible = true
+            )
+        }
     }
 
     fun openApp(appType: VirtualAppType) {
@@ -65,15 +166,16 @@ class SpatialWindowManager {
                 val updated = current.windows.map { if (it.id == existing.id) bumped else it }
                 return@update current.copy(
                     windows = updated,
-                    activeWindowId = existing.id
+                    activeWindowId = existing.id,
+                    isDashboardVisible = false
                 )
             }
 
-            val stagger = (current.windows.size % 4) * 0.035f
+            val stagger = (current.windows.size % 4) * 0.03f
             val w = appType.defaultWidth
             val h = appType.defaultHeight
-            val x = ((1f - w) * 0.5f + stagger - 0.03f).coerceIn(0.04f, 1f - w - 0.02f)
-            val y = ((1f - h) * 0.42f + stagger - 0.02f).coerceIn(0.06f, 0.84f - h)
+            val x = ((1f - w) * 0.5f + stagger - 0.02f).coerceIn(0.05f, 1f - w - 0.04f)
+            val y = ((1f - h) * 0.44f + stagger - 0.02f).coerceIn(0.11f, 0.84f - h)
 
             val newWindow = SpatialWindow(
                 id = "win_${appType.name.lowercase()}",
@@ -87,7 +189,8 @@ class SpatialWindowManager {
             )
             current.copy(
                 windows = current.windows + newWindow,
-                activeWindowId = newWindow.id
+                activeWindowId = newWindow.id,
+                isDashboardVisible = false
             )
         }
     }
@@ -119,8 +222,8 @@ class SpatialWindowManager {
             val updated = current.windows.map { w ->
                 if (w.id == windowId) {
                     w.copy(
-                        x = (w.x + dx).coerceIn(0.02f, (1f - w.width).coerceAtLeast(0.02f)),
-                        y = (w.y + dy).coerceIn(0.04f, (0.88f - w.height).coerceAtLeast(0.04f))
+                        x = (w.x + dx).coerceIn(0.03f, (0.97f - w.width).coerceAtLeast(0.03f)),
+                        y = (w.y + dy).coerceIn(0.09f, (0.85f - w.height).coerceAtLeast(0.09f))
                     )
                 } else {
                     w
@@ -134,13 +237,13 @@ class SpatialWindowManager {
         _state.update { current ->
             val updated = current.windows.map { w ->
                 if (w.id == windowId) {
-                    val newW = (w.width + dw).coerceIn(0.38f, 0.94f)
-                    val newH = (w.height + dh).coerceIn(0.38f, 0.86f)
+                    val newW = (w.width + dw).coerceIn(0.36f, 0.90f)
+                    val newH = (w.height + dh).coerceIn(0.34f, 0.80f)
                     w.copy(
                         width = newW,
                         height = newH,
-                        x = w.x.coerceIn(0.02f, (1f - newW).coerceAtLeast(0.02f)),
-                        y = w.y.coerceIn(0.04f, (0.88f - newH).coerceAtLeast(0.04f))
+                        x = w.x.coerceIn(0.03f, (0.97f - newW).coerceAtLeast(0.03f)),
+                        y = w.y.coerceIn(0.09f, (0.85f - newH).coerceAtLeast(0.09f))
                     )
                 } else {
                     w
@@ -150,11 +253,6 @@ class SpatialWindowManager {
         }
     }
 
-    /**
-     * Evaluates hand gestures against floating window title bars, resize handles, and two-hand
-     * resizing. Returns true if the gesture is consumed by window manipulation (so UI clicks aren't
-     * triggered simultaneously).
-     */
     fun handleHandGesture(gesture: GestureState): Boolean {
         if (gesture.openPalmMenuTriggered) {
             toggleDashboard()
@@ -162,9 +260,13 @@ class SpatialWindowManager {
         }
 
         val current = _state.value
+        if (current.cinema.active) {
+            // In Cinema Mode, only interact when controls are visible
+            return !current.cinema.controlsVisible
+        }
+
         val ordered = current.windows.sortedByDescending { it.zOrder }
 
-        // Two-hand pinch resize/reposition on active window
         if (gesture.twoHandActive) {
             val targetId = current.activeWindowId ?: ordered.firstOrNull()?.id
             if (targetId != null) {
@@ -197,17 +299,15 @@ class SpatialWindowManager {
 
                 focusWindow(win.id)
 
-                // Check bottom-right resize corner (last 0.08 x 0.08)
-                val inResizeCorner = px >= (win.x + win.width - 0.085f) &&
-                    py >= (win.y + win.height - 0.085f)
+                val inResizeCorner = px >= (win.x + win.width - 0.08f) &&
+                    py >= (win.y + win.height - 0.08f)
                 if (inResizeCorner) {
                     resizingWindowId = win.id
                     _state.update { it.copy(activeResizeWindowId = win.id) }
                     return true
                 }
 
-                // Check top drag handle bar (exclude top-right close button area)
-                val inTitleBar = py <= (win.y + 0.085f) && px < (win.x + win.width - 0.09f)
+                val inTitleBar = py <= (win.y + 0.08f) && px < (win.x + win.width - 0.08f)
                 if (inTitleBar) {
                     draggingWindowId = win.id
                     _state.update { it.copy(activeDragWindowId = win.id) }
@@ -218,7 +318,6 @@ class SpatialWindowManager {
             return false
         }
 
-        // Ongoing pinch drag/resize
         draggingWindowId?.let { id ->
             moveWindowBy(id, gesture.dragDeltaX, gesture.dragDeltaY)
             return true

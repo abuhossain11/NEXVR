@@ -1,53 +1,45 @@
-# NEXVR — Camera-Based Hand-Tracking VR & Mixed Reality Environment
+# NEXVR — Advanced Smartphone Mixed Reality VR Launcher
 
-**NEXVR** is an independent Android Mixed Reality / Virtual Reality workspace built from scratch with **Kotlin**, **Jetpack Compose**, **CameraX**, **MediaPipe Hand Landmarker**, **OpenGL ES 3.0**, and **Media3 ExoPlayer**.
-
-Place an ordinary Android phone inside any compatible VR headset with an unobstructed rear camera opening, see your real-world environment through live rear-camera passthrough, see both of your hands tracked in real time, and control floating virtual windows with natural hand gestures—without touching the screen.
+**NEXVR (N-E-X-V-R)** is an independent, camera-based Mixed Reality and Virtual Reality launcher for Android smartphones inside VR headsets—built from scratch with **Kotlin**, **Jetpack Compose**, **CameraX**, **MediaPipe Hand Landmarker**, **OpenGL ES 3.0**, **WebView**, and **Media3 ExoPlayer**.
 
 ---
 
-## Core Architecture & Capabilities
+## Key Features & Architecture
 
-### 1. Real-Time Rear-Camera Passthrough (Monocular)
-- Bound strictly to `CameraSelector.DEFAULT_BACK_CAMERA` via **CameraX** (`Preview` + `ImageAnalysis`).
-- Rendered directly onto an **OpenGL ES 3.0** `GL_TEXTURE_EXTERNAL_OES` surface across **both Left Eye and Right Eye** viewports (with single-screen Mono toggle for handheld use).
-- Live in-VR **Camera Calibration** controls: Zoom, Horizontal/Vertical alignment offset, Brightness, Background Dimming, IPD (`55–75 mm`), and Optical Barrel Distortion.
-- **Technical Limitation (Monocular Passthrough)**: A smartphone has a single active rear camera lens for passthrough, so both eyes receive the same monocular camera perspective without genuine stereo depth disparity.
+### 1. Rear-Camera Passthrough & Virtual Environments
+- **Rear Camera (`CameraSelector.DEFAULT_BACK_CAMERA`)** via CameraX (`Preview` + `ImageAnalysis`) rendered onto an **OpenGL ES 3.0** surface in both Left and Right eyes (with single-screen Mono toggle).
+- **Camera & VR Alignment**: Zoom, X/Y offset, brightness, background dimming, IPD (`55–75 mm`), barrel distortion, and **comfortable recessed virtual window distance** (`1.1 m – 3.0 m`, default `1.85 m`) + window scale & interface X/Y positioning.
+- **Room Decor Environments**: Switch between **My Room** (live passthrough) and procedural OpenGL ES 3.0 VR spaces (**Starry Night**, **Aurora Lake**, **Sunset Coast**, **Snowy Peaks**, **Cyber Grid**).
+- **Monocular Limitation**: A smartphone provides one active rear camera lens for passthrough, so both eyes share the same monocular camera perspective without stereo depth disparity.
 
-### 2. On-Device Simultaneous Two-Hand Tracking
-- Powered by **Google MediaPipe Tasks Vision (`HandLandmarker`)** with the bundled offline model `app/src/main/assets/hand_landmarker.task` (GPU delegate with automatic CPU fallback).
-- Tracks **Left** and **Right** hands simultaneously (21 landmarks per hand, fingertip coordinates, palm center, wrist orientation, and scale-invariant pinch ratio) completely on-device with zero network video transmission.
-- Renders real-time glowing 21-joint holographic hand skeletons and a stabilized spatial pointer cursor inside both eye views.
+### 2. Real-Time On-Device Two-Hand Tracking & Gestures
+- Bundled offline **MediaPipe `HandLandmarker`** (`app/src/main/assets/hand_landmarker.task`) tracking both **Left** and **Right** hands (21 landmarks/hand, GPU delegate with CPU fallback).
+- Aspect-crop & zoom-aligned 21-joint holographic hand skeletons and a crisp circular ring cursor rendered over both eye views.
+- **Gestures**: Index finger pointing (EMA-smoothed cursor), thumb+index pinch (click/select/scroll via real `MotionEvent` injection), pinch-and-drag window title bars, open-palm dwell (~450 ms) to toggle menu/controls, and two-hand pinch-to-resize.
 
-### 3. Natural Hand Gesture Interaction
-- **Index Finger Pointing**: Moves the EMA-smoothed spatial pointer cursor.
-- **Thumb + Index Pinch**: Dispatches real Android `MotionEvent` clicks onto buttons, sliders, icons, and WebView links (with hysteresis and click cooldown to prevent accidental triggers).
-- **Pinch & Drag**: Grab floating window title bars to reposition panels, or drag vertically inside lists/WebViews to scroll.
-- **Open Palm (Hold ~450 ms)**: Toggles the floating **NEXVR Spatial Home & Application Launcher**.
-- **Two-Hand Pinch**: Pinch with both hands simultaneously to scale/resize and reposition the active floating window.
+### 3. BatashVR-Inspired Floating Interface & Apps
+- **Top Status Bar**: NEXVR logo, clock, `L` / `R` hand indicators, FPS, inference latency (`ms`), Menu, and VR Split toggle.
+- **Main Floating Menu**:
+  - **Work**: `Notes` (persisted), `Calculator`, `Script` (auto-scrolling teleprompter), `Keyboard` (spatial virtual keyboard), `Clock` (+ stopwatch).
+  - **Explore**: `Photo` (gallery), `Magnifier` (live camera zoom/brightness), `Games`, `Room Decor`, `Marvel 3D`, `Record` (MediaProjection permission session).
+  - **Phone**: `Controls`, `Settings`, `Files`, `Media`, `Exit`.
+- **Bottom Application Dock**: `YouTube`, `Browser`, `Cinema`, `Copy` (Clipboard), `Translate`, `Apps` (installed Android apps), `More`.
 
-### 4. Spatial Home, Floating Windows & In-VR Applications
-- **Floating Dashboard**: Clock, hand-tracking badges (`L`/`R`), FPS & inference latency telemetry, and quick VR/Passthrough/Recenter controls.
-- **Web Browser & YouTube**: Embedded `WebView` sessions mirrored stereoscopically into both eyes (`StereoscopicMirrorWebView`) so web pages and YouTube videos play inside the VR headset.
-- **Media Player**: Local `MediaStore` scanner + SAF importer launching into the full **OpenGL ES 3.0 360° / 180° / Curved Cinema / 3D SBS & Top-Bottom VR Player** (`VrPlayerActivity`) with gyroscope head tracking and no-gyro fallback.
-- **Gallery & File Manager**: Browse local photos and device storage folders directly inside floating panels.
-- **Applications Launcher**: Lists installed Android apps (`PackageManager`) and launches them via Android intents.
-  - **Android Platform Limitation**: Standard Android sandboxing prevents third-party Android apps from rendering directly inside NEXVR's stereoscopic OpenGL viewport without system/root privileges; selecting an installed app launches it normally on Android.
+### 4. Dedicated Cinema Mode (With Clean Pointer Removal)
+- Renders a dark virtual movie theater via OpenGL ES 3.0 (`VrGlSurfaceView`) supporting local & online video playback in **2D Flat / Curved**, **180°**, and **360°** (Mono, 3D SBS, 3D Top-Bottom) with adjustable screen size and distance.
+- **Pointer Removal**: Automatically hides the floating cursor dot and hand skeleton markers during playback; hold **Open Palm** or tap to toggle Cinema Controls.
+
+### 5. VR Mini-Games & 3D Marvel Hero Showcase
+- **Pulse Catch**: Hand-tracked orb-catching game using both tracked Left & Right hands with combo multipliers and saved high score.
+- **Neon Target Strike**: Point-and-pinch spatial target shooter with 3 difficulty levels (`Easy`, `Normal`, `Pro`), accuracy tracking, and saved high score.
+- **3D Spider-Hero Showcase**: Real-time procedural 3D articulated character mesh rendered with 3D perspective projection, surface lighting, wireframe mesh toggle, angle presets, zoom, hand-pinch 360° orbit rotation, and **In Room** AR placement.
 
 ---
 
-## Build & Setup Instructions
+## Build & Test
 
-### Prerequisites
-- **Android Studio** Ladybug / Meerkat or newer (**JDK 17+**)
-- **Android SDK** Platform 35 (`compileSdk = 35`, `minSdk = 26`)
-
-### Build with Android Studio or Gradle
 ```bash
-# Run unit tests (VR math, gesture processor, spatial window manager, format detector)
 gradle testDebugUnitTest
-
-# Build debug APK
 gradle assembleDebug
 ```
-The compiled debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
+APK output: `app/build/outputs/apk/debug/app-debug.apk`.

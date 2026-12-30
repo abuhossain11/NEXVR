@@ -8,9 +8,11 @@ import com.nexvr.app.data.media.LocalVideoScanner
 import com.nexvr.app.data.media.MediaGalleryScanner
 import com.nexvr.app.data.media.VideoThumbnailCache
 import com.nexvr.app.data.preferences.SettingsRepository
+import com.nexvr.app.data.preferences.WorkspaceDataRepository
 
 class AppContainer(application: Application) {
     val settingsRepository = SettingsRepository(application)
+    val workspaceDataRepository = WorkspaceDataRepository(application)
     val historyRepository = PlaybackHistoryRepository(application)
     val videoScanner = LocalVideoScanner(application)
     val thumbnailCache = VideoThumbnailCache(application)
