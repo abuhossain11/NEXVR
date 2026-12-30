@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">NEXVR</string>
+    <string name="app_tagline">Spatial Cinema &amp; Immersive VR</string>
+    <string name="player_activity_label">NEXVR Player</string>
+</resources>

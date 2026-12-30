@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="nex_black">#05060A</color>
+    <color name="nex_surface">#0D101B</color>
+    <color name="nex_cyan">#00D4FF</color>
+    <color name="nex_purple">#8B5CF6</color>
+</resources>
