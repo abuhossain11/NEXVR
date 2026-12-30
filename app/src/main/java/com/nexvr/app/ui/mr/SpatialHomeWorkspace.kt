@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Close
@@ -44,7 +45,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.ThreeDRotation
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Videocam
@@ -333,7 +333,7 @@ private fun MainFloatingMenuCard(
                         MenuAppTile("Magnifier", Icons.Rounded.Search, Color(0xFF0EA5E9)) { onOpenApp(VirtualAppType.MAGNIFIER) },
                         MenuAppTile("Games", Icons.Rounded.Games, Color(0xFF22C55E)) { onOpenApp(VirtualAppType.GAMES) },
                         MenuAppTile("Room Decor", Icons.Rounded.Landscape, Color(0xFF06B6D4)) { onOpenApp(VirtualAppType.ROOM_DECOR) },
-                        MenuAppTile("Marvel 3D", Icons.Rounded.ThreeDRotation, Color(0xFFE11D48)) { onOpenApp(VirtualAppType.MARVEL_HERO) },
+                        MenuAppTile("Marvel 3D", Icons.Rounded.AccessibilityNew, Color(0xFFE11D48)) { onOpenApp(VirtualAppType.MARVEL_HERO) },
                         MenuAppTile("Record", Icons.Rounded.Videocam, Color(0xFFEF4444)) { onOpenApp(VirtualAppType.RECORD) }
                     )
                 )
