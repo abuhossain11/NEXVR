@@ -105,13 +105,13 @@ class VrMathAndDetectorTest {
         assertTrue(s1.isPinching)
         assertEquals(HandGestureType.PINCHING, s1.activeGesture)
 
-        // Frame 2: Drag right hand to (0.48, 0.55)
+        // Frame 2: Drag right hand to (0.48, 0.55) with max clamped EMA alpha (0.85)
         val pinchRight2 = fakeHand(HandSide.RIGHT, indexX = 0.48f, indexY = 0.55f, pinching = true)
         val s2 = processor.process(HandTrackingSnapshot(rightHand = pinchRight2), 1050L, cfg)
         assertFalse(s2.pinchJustStarted)
         assertTrue(s2.isPinching)
-        assertEquals(0.08f, s2.dragDeltaX, 1e-3f)
-        assertEquals(0.05f, s2.dragDeltaY, 1e-3f)
+        assertEquals(0.08f * 0.85f, s2.dragDeltaX, 1e-3f)
+        assertEquals(0.05f * 0.85f, s2.dragDeltaY, 1e-3f)
 
         // Two-hand pinch resize: spread apart
         val left1 = fakeHand(HandSide.LEFT, indexX = 0.40f, indexY = 0.50f, pinching = true)
