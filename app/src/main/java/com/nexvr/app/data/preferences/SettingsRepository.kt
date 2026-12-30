@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.nexvr.app.data.model.NexVrSettings
@@ -33,6 +34,24 @@ class SettingsRepository(private val context: Context) {
         val PERFORMANCE_PRESET = stringPreferencesKey("performance_preset")
         val AUTO_DETECT_FORMAT = booleanPreferencesKey("auto_detect_format")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+
+        val PASSTHROUGH_ENABLED = booleanPreferencesKey("passthrough_enabled")
+        val PASSTHROUGH_ZOOM = floatPreferencesKey("passthrough_zoom")
+        val PASSTHROUGH_OFFSET_X = floatPreferencesKey("passthrough_offset_x")
+        val PASSTHROUGH_OFFSET_Y = floatPreferencesKey("passthrough_offset_y")
+        val PASSTHROUGH_BRIGHTNESS = floatPreferencesKey("passthrough_brightness")
+        val PASSTHROUGH_DIMMING = floatPreferencesKey("passthrough_dimming")
+
+        val UI_SCALE = floatPreferencesKey("ui_scale")
+        val UI_CONVERGENCE = floatPreferencesKey("ui_convergence_offset")
+        val HEAD_ANCHOR_UI = booleanPreferencesKey("head_anchor_ui_enabled")
+
+        val HAND_TRACKING = booleanPreferencesKey("hand_tracking_enabled")
+        val SHOW_HAND_SKELETON = booleanPreferencesKey("show_hand_skeleton")
+        val POINTER_SMOOTHING = floatPreferencesKey("pointer_smoothing")
+        val PINCH_THRESHOLD = floatPreferencesKey("pinch_threshold")
+        val OPEN_PALM_HOLD_MS = longPreferencesKey("open_palm_hold_ms")
+        val TWO_HAND_RESIZE = booleanPreferencesKey("two_hand_resize_enabled")
     }
 
     val settingsFlow: Flow<NexVrSettings> = context.settingsDataStore.data.map { prefs ->
@@ -41,8 +60,7 @@ class SettingsRepository(private val context: Context) {
             headTrackingEnabled = prefs[Keys.HEAD_TRACKING] ?: NexVrSettings.DEFAULT.headTrackingEnabled,
             gyroSensitivity = (prefs[Keys.GYRO_SENSITIVITY] ?: NexVrSettings.DEFAULT.gyroSensitivity)
                 .coerceIn(0.3f, 2.5f),
-            ipdMm = (prefs[Keys.IPD_MM] ?: NexVrSettings.DEFAULT.ipdMm)
-                .coerceIn(55.0f, 75.0f),
+            ipdMm = (prefs[Keys.IPD_MM] ?: NexVrSettings.DEFAULT.ipdMm).coerceIn(55.0f, 75.0f),
             fovDegrees = (prefs[Keys.FOV_DEGREES] ?: NexVrSettings.DEFAULT.fovDegrees)
                 .coerceIn(70.0f, 115.0f),
             barrelDistortionEnabled = prefs[Keys.BARREL_DISTORTION]
@@ -59,43 +77,67 @@ class SettingsRepository(private val context: Context) {
             spatialAudioHint = prefs[Keys.SPATIAL_AUDIO] ?: NexVrSettings.DEFAULT.spatialAudioHint,
             performancePreset = PerformancePreset.fromName(prefs[Keys.PERFORMANCE_PRESET]),
             autoDetectFormat = prefs[Keys.AUTO_DETECT_FORMAT] ?: NexVrSettings.DEFAULT.autoDetectFormat,
-            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: NexVrSettings.DEFAULT.keepScreenOn
+            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: NexVrSettings.DEFAULT.keepScreenOn,
+            passthroughEnabled = prefs[Keys.PASSTHROUGH_ENABLED] ?: NexVrSettings.DEFAULT.passthroughEnabled,
+            passthroughZoom = (prefs[Keys.PASSTHROUGH_ZOOM] ?: NexVrSettings.DEFAULT.passthroughZoom)
+                .coerceIn(0.75f, 1.6f),
+            passthroughOffsetX = (prefs[Keys.PASSTHROUGH_OFFSET_X] ?: NexVrSettings.DEFAULT.passthroughOffsetX)
+                .coerceIn(-0.25f, 0.25f),
+            passthroughOffsetY = (prefs[Keys.PASSTHROUGH_OFFSET_Y] ?: NexVrSettings.DEFAULT.passthroughOffsetY)
+                .coerceIn(-0.25f, 0.25f),
+            passthroughBrightness = (prefs[Keys.PASSTHROUGH_BRIGHTNESS]
+                ?: NexVrSettings.DEFAULT.passthroughBrightness).coerceIn(0.5f, 1.5f),
+            passthroughDimming = (prefs[Keys.PASSTHROUGH_DIMMING]
+                ?: NexVrSettings.DEFAULT.passthroughDimming).coerceIn(0.0f, 0.85f),
+            uiScale = (prefs[Keys.UI_SCALE] ?: NexVrSettings.DEFAULT.uiScale).coerceIn(0.72f, 1.25f),
+            uiConvergenceOffset = (prefs[Keys.UI_CONVERGENCE] ?: NexVrSettings.DEFAULT.uiConvergenceOffset)
+                .coerceIn(-0.04f, 0.06f),
+            headAnchorUiEnabled = prefs[Keys.HEAD_ANCHOR_UI] ?: NexVrSettings.DEFAULT.headAnchorUiEnabled,
+            handTrackingEnabled = prefs[Keys.HAND_TRACKING] ?: NexVrSettings.DEFAULT.handTrackingEnabled,
+            showHandSkeleton = prefs[Keys.SHOW_HAND_SKELETON] ?: NexVrSettings.DEFAULT.showHandSkeleton,
+            pointerSmoothing = (prefs[Keys.POINTER_SMOOTHING] ?: NexVrSettings.DEFAULT.pointerSmoothing)
+                .coerceIn(0.15f, 0.85f),
+            pinchThreshold = (prefs[Keys.PINCH_THRESHOLD] ?: NexVrSettings.DEFAULT.pinchThreshold)
+                .coerceIn(0.22f, 0.52f),
+            openPalmHoldMs = (prefs[Keys.OPEN_PALM_HOLD_MS] ?: NexVrSettings.DEFAULT.openPalmHoldMs)
+                .coerceIn(250L, 1200L),
+            twoHandResizeEnabled = prefs[Keys.TWO_HAND_RESIZE] ?: NexVrSettings.DEFAULT.twoHandResizeEnabled
         )
     }
 
     suspend fun setVrModeEnabled(enabled: Boolean) = update { it[Keys.VR_MODE] = enabled }
     suspend fun setHeadTrackingEnabled(enabled: Boolean) = update { it[Keys.HEAD_TRACKING] = enabled }
-    suspend fun setGyroSensitivity(value: Float) = update {
-        it[Keys.GYRO_SENSITIVITY] = value.coerceIn(0.3f, 2.5f)
-    }
-    suspend fun setIpdMm(value: Float) = update {
-        it[Keys.IPD_MM] = value.coerceIn(55.0f, 75.0f)
-    }
-    suspend fun setFovDegrees(value: Float) = update {
-        it[Keys.FOV_DEGREES] = value.coerceIn(70.0f, 115.0f)
-    }
-    suspend fun setBarrelDistortionEnabled(enabled: Boolean) = update {
-        it[Keys.BARREL_DISTORTION] = enabled
-    }
-    suspend fun setScreenCurveStrength(value: Float) = update {
-        it[Keys.SCREEN_CURVE] = value.coerceIn(0.0f, 1.0f)
-    }
-    suspend fun setScreenDistanceMeters(value: Float) = update {
-        it[Keys.SCREEN_DISTANCE] = value.coerceIn(1.6f, 5.0f)
-    }
-    suspend fun setBrightnessBoost(value: Float) = update {
-        it[Keys.BRIGHTNESS_BOOST] = value.coerceIn(0.7f, 1.5f)
-    }
+    suspend fun setGyroSensitivity(value: Float) = update { it[Keys.GYRO_SENSITIVITY] = value.coerceIn(0.3f, 2.5f) }
+    suspend fun setIpdMm(value: Float) = update { it[Keys.IPD_MM] = value.coerceIn(55.0f, 75.0f) }
+    suspend fun setFovDegrees(value: Float) = update { it[Keys.FOV_DEGREES] = value.coerceIn(70.0f, 115.0f) }
+    suspend fun setBarrelDistortionEnabled(enabled: Boolean) = update { it[Keys.BARREL_DISTORTION] = enabled }
+    suspend fun setScreenCurveStrength(value: Float) = update { it[Keys.SCREEN_CURVE] = value.coerceIn(0.0f, 1.0f) }
+    suspend fun setScreenDistanceMeters(value: Float) = update { it[Keys.SCREEN_DISTANCE] = value.coerceIn(1.6f, 5.0f) }
+    suspend fun setBrightnessBoost(value: Float) = update { it[Keys.BRIGHTNESS_BOOST] = value.coerceIn(0.7f, 1.5f) }
     suspend fun setSharpeningEnabled(enabled: Boolean) = update { it[Keys.SHARPENING] = enabled }
-    suspend fun setAudioVolume(value: Float) = update {
-        it[Keys.AUDIO_VOLUME] = value.coerceIn(0.0f, 1.0f)
-    }
+    suspend fun setAudioVolume(value: Float) = update { it[Keys.AUDIO_VOLUME] = value.coerceIn(0.0f, 1.0f) }
     suspend fun setSpatialAudioHint(enabled: Boolean) = update { it[Keys.SPATIAL_AUDIO] = enabled }
-    suspend fun setPerformancePreset(preset: PerformancePreset) = update {
-        it[Keys.PERFORMANCE_PRESET] = preset.name
-    }
+    suspend fun setPerformancePreset(preset: PerformancePreset) = update { it[Keys.PERFORMANCE_PRESET] = preset.name }
     suspend fun setAutoDetectFormat(enabled: Boolean) = update { it[Keys.AUTO_DETECT_FORMAT] = enabled }
     suspend fun setKeepScreenOn(enabled: Boolean) = update { it[Keys.KEEP_SCREEN_ON] = enabled }
+
+    suspend fun setPassthroughEnabled(enabled: Boolean) = update { it[Keys.PASSTHROUGH_ENABLED] = enabled }
+    suspend fun setPassthroughZoom(value: Float) = update { it[Keys.PASSTHROUGH_ZOOM] = value.coerceIn(0.75f, 1.6f) }
+    suspend fun setPassthroughOffsetX(value: Float) = update { it[Keys.PASSTHROUGH_OFFSET_X] = value.coerceIn(-0.25f, 0.25f) }
+    suspend fun setPassthroughOffsetY(value: Float) = update { it[Keys.PASSTHROUGH_OFFSET_Y] = value.coerceIn(-0.25f, 0.25f) }
+    suspend fun setPassthroughBrightness(value: Float) = update { it[Keys.PASSTHROUGH_BRIGHTNESS] = value.coerceIn(0.5f, 1.5f) }
+    suspend fun setPassthroughDimming(value: Float) = update { it[Keys.PASSTHROUGH_DIMMING] = value.coerceIn(0.0f, 0.85f) }
+
+    suspend fun setUiScale(value: Float) = update { it[Keys.UI_SCALE] = value.coerceIn(0.72f, 1.25f) }
+    suspend fun setUiConvergenceOffset(value: Float) = update { it[Keys.UI_CONVERGENCE] = value.coerceIn(-0.04f, 0.06f) }
+    suspend fun setHeadAnchorUiEnabled(enabled: Boolean) = update { it[Keys.HEAD_ANCHOR_UI] = enabled }
+
+    suspend fun setHandTrackingEnabled(enabled: Boolean) = update { it[Keys.HAND_TRACKING] = enabled }
+    suspend fun setShowHandSkeleton(enabled: Boolean) = update { it[Keys.SHOW_HAND_SKELETON] = enabled }
+    suspend fun setPointerSmoothing(value: Float) = update { it[Keys.POINTER_SMOOTHING] = value.coerceIn(0.15f, 0.85f) }
+    suspend fun setPinchThreshold(value: Float) = update { it[Keys.PINCH_THRESHOLD] = value.coerceIn(0.22f, 0.52f) }
+    suspend fun setOpenPalmHoldMs(value: Long) = update { it[Keys.OPEN_PALM_HOLD_MS] = value.coerceIn(250L, 1200L) }
+    suspend fun setTwoHandResizeEnabled(enabled: Boolean) = update { it[Keys.TWO_HAND_RESIZE] = enabled }
 
     suspend fun resetToDefaults() {
         context.settingsDataStore.edit { it.clear() }
