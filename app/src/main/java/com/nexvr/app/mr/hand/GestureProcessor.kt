@@ -6,23 +6,24 @@ import kotlin.math.hypot
 
 data class GestureConfig(
     val pointerSmoothing: Float = 0.42f,
-    val pinchEnterRatio: Float = 0.36f,
-    val pinchReleaseRatio: Float = 0.48f,
+    val pinchEnterRatio: Float = 0.37f,
+    val pinchReleaseRatio: Float = 0.49f,
     val openPalmHoldMs: Long = 450L,
-    val clickCooldownMs: Long = 240L,
+    val clickCooldownMs: Long = 220L,
     val twoHandResizeEnabled: Boolean = true
 )
 
 /**
  * Pure-Kotlin gesture recognizer and pointer stabilizer operating on MediaPipe 21-landmark hands.
- * Implements EMA pointer smoothing, hysteresis pinch click/drag, open-palm menu dwell, and
- * two-hand pinch-to-resize.
+ * Implements EMA pointer smoothing, pre-pinch cursor damping, hysteresis pinch click/drag,
+ * open-palm menu dwell, smart left/right hand priority, and two-hand pinch-to-resize.
  */
 class GestureProcessor {
 
     private var smoothedX = 0.5f
     private var smoothedY = 0.5f
     private var hasPointer = false
+    private var activePointerSide: HandSide? = null
 
     private var pinchingActive = false
     private var lastPinchStartMs = 0L
@@ -39,6 +40,7 @@ class GestureProcessor {
 
     fun reset() {
         hasPointer = false
+        activePointerSide = null
         pinchingActive = false
         openPalmStartMs = 0L
         twoHandWasActive = false
@@ -99,16 +101,14 @@ class GestureProcessor {
             twoHandWasActive = false
         }
 
-        // Single-hand dominant pointer (Right hand preferred if both visible, unless Left is pinching)
-        val dominant: TrackedHand? = when {
-            left != null && left.isPinching && (right == null || !right.isPinching) -> left
-            right != null -> right
-            else -> left
-        }
+        // Smart dominant-hand selection: prefer pinching hand, then actively pointing hand,
+        // keeping ownership sticky so an idle secondary hand never steals focus.
+        val dominant: TrackedHand? = selectDominantHand(left, right)
 
         if (dominant == null) {
             val wasPinching = pinchingActive
             pinchingActive = false
+            activePointerSide = null
             openPalmStartMs = 0L
             return GestureState(
                 pointerX = smoothedX,
@@ -119,7 +119,12 @@ class GestureProcessor {
             )
         }
 
-        // Smooth pointer from index fingertip
+        if (activePointerSide != dominant.side) {
+            activePointerSide = dominant.side
+            hasPointer = false
+        }
+
+        // Smooth pointer from index fingertip with pre-pinch stabilization
         val rawX = dominant.indexTip.x.coerceIn(0f, 1f)
         val rawY = dominant.indexTip.y.coerceIn(0f, 1f)
         if (!hasPointer) {
@@ -128,9 +133,13 @@ class GestureProcessor {
             hasPointer = true
         } else {
             val distMove = hypot(rawX - smoothedX, rawY - smoothedY)
-            // Micro-jitter deadzone
             if (distMove > 0.0022f) {
-                val alpha = config.pointerSmoothing.coerceIn(0.15f, 0.85f)
+                var alpha = config.pointerSmoothing.coerceIn(0.15f, 0.85f)
+                // While thumb and index are closing for a click (before pinch lock engages),
+                // damp sudden fingertip downward pull so the cursor stays on target.
+                if (!pinchingActive && dominant.pinchRatio < config.pinchEnterRatio * 1.38f) {
+                    alpha *= 0.28f
+                }
                 smoothedX += (rawX - smoothedX) * alpha
                 smoothedY += (rawY - smoothedY) * alpha
             }
@@ -207,12 +216,22 @@ class GestureProcessor {
         )
     }
 
+    private fun selectDominantHand(left: TrackedHand?, right: TrackedHand?): TrackedHand? {
+        if (left == null) return right
+        if (right == null) return left
+        if (left.isPinching && !right.isPinching) return left
+        if (right.isPinching && !left.isPinching) return right
+        if (left.isPointing && !right.isPointing) return left
+        if (right.isPointing && !left.isPointing) return right
+        return if (activePointerSide == HandSide.LEFT) left else right
+    }
+
     companion object {
         fun buildTrackedHand(
             side: HandSide,
             confidence: Float,
             landmarks: List<HandLandmarkPoint>,
-            pinchThreshold: Float = 0.36f
+            pinchThreshold: Float = 0.37f
         ): TrackedHand? {
             if (landmarks.size < 21) return null
             val wrist = landmarks[0]

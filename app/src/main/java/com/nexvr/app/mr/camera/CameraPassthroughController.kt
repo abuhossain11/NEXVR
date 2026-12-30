@@ -4,9 +4,11 @@ import android.content.Context
 import android.graphics.SurfaceTexture
 import android.util.Size
 import android.view.Surface
+import androidx.camera.core.AspectRatio
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -26,7 +28,7 @@ data class CameraStatus(
 )
 
 class CameraPassthroughController(
-    private val context: Context,
+    context: Context,
     private val handTrackingEngine: HandTrackingEngine,
     private val onCameraDimensions: (Int, Int) -> Unit
 ) {
@@ -39,6 +41,17 @@ class CameraPassthroughController(
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var previewSurface: Surface? = null
+    private var previewUseCase: Preview? = null
+    private var imageAnalysisUseCase: ImageAnalysis? = null
+
+    @Volatile
+    var targetRotation: Int = Surface.ROTATION_90
+
+    fun updateDisplayRotation(rotation: Int) {
+        targetRotation = rotation
+        previewUseCase?.targetRotation = rotation
+        imageAnalysisUseCase?.targetRotation = rotation
+    }
 
     fun startCamera(lifecycleOwner: LifecycleOwner, surfaceTexture: SurfaceTexture) {
         val providerFuture = ProcessCameraProvider.getInstance(appContext)
@@ -62,6 +75,7 @@ class CameraPassthroughController(
         surfaceTexture: SurfaceTexture
     ) {
         val previewSelector = ResolutionSelector.Builder()
+            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
             .setResolutionStrategy(
                 ResolutionStrategy(
                     Size(1280, 720),
@@ -72,11 +86,15 @@ class CameraPassthroughController(
 
         val preview = Preview.Builder()
             .setResolutionSelector(previewSelector)
+            .setTargetRotation(targetRotation)
             .build()
+            .also { previewUseCase = it }
 
         preview.setSurfaceProvider(mainExecutor) { request ->
             val res = request.resolution
             onCameraDimensions(res.width, res.height)
+            handTrackingEngine.previewAspectRatio =
+                res.width.toFloat() / res.height.toFloat().coerceAtLeast(1f)
             surfaceTexture.setDefaultBufferSize(res.width, res.height)
             previewSurface?.release()
             val surface = Surface(surfaceTexture)
@@ -94,10 +112,14 @@ class CameraPassthroughController(
             }
         }
 
+        // Match 16:9 aspect ratio with Preview so hand landmarks align 1:1 with passthrough
         val analysisSelector = ResolutionSelector.Builder()
+            .setAspectRatioStrategy(
+                AspectRatioStrategy(AspectRatio.RATIO_16_9, AspectRatioStrategy.FALLBACK_RULE_AUTO)
+            )
             .setResolutionStrategy(
                 ResolutionStrategy(
-                    Size(640, 480),
+                    Size(640, 360),
                     ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
                 )
             )
@@ -105,9 +127,11 @@ class CameraPassthroughController(
 
         val imageAnalysis = ImageAnalysis.Builder()
             .setResolutionSelector(analysisSelector)
+            .setTargetRotation(targetRotation)
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
             .build()
+            .also { imageAnalysisUseCase = it }
 
         imageAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
             handTrackingEngine.analyzeFrame(imageProxy)
@@ -134,6 +158,8 @@ class CameraPassthroughController(
             cameraProvider?.unbindAll()
         } catch (_: Throwable) {
         }
+        previewUseCase = null
+        imageAnalysisUseCase = null
         previewSurface?.release()
         previewSurface = null
         _status.value = _status.value.copy(isBound = false)

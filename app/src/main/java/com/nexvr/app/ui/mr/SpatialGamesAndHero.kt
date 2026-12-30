@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -488,6 +489,27 @@ private fun NeonTargetStrikeGame(
             modifier = Modifier
                 .fillMaxSize()
                 .background(NexBlack, RoundedCornerShape(12.dp))
+                .pointerInput(gameOver, difficulty) {
+                    detectTapGestures { offset ->
+                        if (gameOver || size.width <= 0 || size.height <= 0) return@detectTapGestures
+                        val tx = offset.x / size.width.toFloat()
+                        val ty = offset.y / size.height.toFloat()
+                        shots++
+                        val hitIdx = targets.indexOfFirst { t ->
+                            hypot(t.x - tx, t.y - ty) <= t.radius * 1.45f
+                        }
+                        if (hitIdx >= 0) {
+                            targets.removeAt(hitIdx)
+                            hits++
+                            score += when (difficulty) {
+                                TargetDifficulty.EASY -> 10
+                                TargetDifficulty.NORMAL -> 20
+                                TargetDifficulty.PRO -> 35
+                            }
+                            spawnTarget()
+                        }
+                    }
+                }
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
@@ -559,6 +581,7 @@ fun MarvelHero3DShowcaseApp(
     var zoom by remember { mutableFloatStateOf(1.0f) }
     var wireframe by remember { mutableStateOf(false) }
     var autoSpin by remember { mutableStateOf(true) }
+    var heroPose by remember { mutableIntStateOf(0) }
     var animPhase by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(autoSpin) {
@@ -637,7 +660,11 @@ fun MarvelHero3DShowcaseApp(
                 val w = size.width
                 val h = size.height
                 val breath = sin(animPhase) * 0.025f
-                val armSwing = sin(animPhase * 0.8f) * 0.06f
+                val armSwing = when (heroPose) {
+                    1 -> 0.24f
+                    2 -> -0.22f
+                    else -> sin(animPhase * 0.8f) * 0.06f
+                }
 
                 val faces = buildList {
                     // Boots & calves (red/blue)
@@ -760,6 +787,21 @@ fun MarvelHero3DShowcaseApp(
                 ) {
                     Text(preset.label, fontSize = 9.sp, color = NexCyan)
                 }
+            }
+            OutlinedButton(
+                onClick = { heroPose = (heroPose + 1) % 3 },
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.height(26.dp)
+            ) {
+                Text(
+                    when (heroPose) {
+                        1 -> "Web Pose"
+                        2 -> "Heroic"
+                        else -> "Idle"
+                    },
+                    fontSize = 9.sp,
+                    color = NexTextPrimary
+                )
             }
             OutlinedButton(
                 onClick = { autoSpin = !autoSpin },

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.nexvr.app.data.model.NexVrSettings
 import com.nexvr.app.data.model.PerformancePreset
 import com.nexvr.app.data.model.RoomEnvironment
+import com.nexvr.app.i18n.AppLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -24,17 +25,25 @@ class SettingsRepository(private val context: Context) {
         val HEAD_TRACKING = booleanPreferencesKey("head_tracking_enabled")
         val GYRO_SENSITIVITY = floatPreferencesKey("gyro_sensitivity")
         val IPD_MM = floatPreferencesKey("ipd_mm")
+        val SCREEN_TO_LENS_MM = floatPreferencesKey("screen_to_lens_mm")
         val FOV_DEGREES = floatPreferencesKey("fov_degrees")
         val BARREL_DISTORTION = booleanPreferencesKey("barrel_distortion_enabled")
+        val EDGE_STRAIGHTENING = floatPreferencesKey("edge_straightening")
         val SCREEN_CURVE = floatPreferencesKey("screen_curve_strength")
         val SCREEN_DISTANCE = floatPreferencesKey("screen_distance_meters")
         val BRIGHTNESS_BOOST = floatPreferencesKey("brightness_boost")
+        val SCREEN_LIGHT = floatPreferencesKey("screen_light")
         val SHARPENING = booleanPreferencesKey("sharpening_enabled")
+        val TEXT_SHARPNESS = floatPreferencesKey("text_sharpness")
         val AUDIO_VOLUME = floatPreferencesKey("audio_volume")
         val SPATIAL_AUDIO = booleanPreferencesKey("spatial_audio_hint")
         val PERFORMANCE_PRESET = stringPreferencesKey("performance_preset")
+        val SAVE_BATTERY = booleanPreferencesKey("save_battery")
+        val CAMERA_SLEEP_DURING_FILM = booleanPreferencesKey("camera_sleep_during_film")
         val AUTO_DETECT_FORMAT = booleanPreferencesKey("auto_detect_format")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
+        val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
 
         val PASSTHROUGH_ENABLED = booleanPreferencesKey("passthrough_enabled")
         val ROOM_ENVIRONMENT = stringPreferencesKey("room_environment")
@@ -73,23 +82,36 @@ class SettingsRepository(private val context: Context) {
             gyroSensitivity = (prefs[Keys.GYRO_SENSITIVITY] ?: NexVrSettings.DEFAULT.gyroSensitivity)
                 .coerceIn(0.3f, 2.5f),
             ipdMm = (prefs[Keys.IPD_MM] ?: NexVrSettings.DEFAULT.ipdMm).coerceIn(55.0f, 75.0f),
+            screenToLensMm = (prefs[Keys.SCREEN_TO_LENS_MM] ?: NexVrSettings.DEFAULT.screenToLensMm)
+                .coerceIn(35.0f, 80.0f),
             fovDegrees = (prefs[Keys.FOV_DEGREES] ?: NexVrSettings.DEFAULT.fovDegrees)
                 .coerceIn(70.0f, 115.0f),
             barrelDistortionEnabled = prefs[Keys.BARREL_DISTORTION]
                 ?: NexVrSettings.DEFAULT.barrelDistortionEnabled,
+            edgeStraightening = (prefs[Keys.EDGE_STRAIGHTENING] ?: NexVrSettings.DEFAULT.edgeStraightening)
+                .coerceIn(0.0f, 0.32f),
             screenCurveStrength = (prefs[Keys.SCREEN_CURVE] ?: NexVrSettings.DEFAULT.screenCurveStrength)
                 .coerceIn(0.0f, 1.0f),
             screenDistanceMeters = (prefs[Keys.SCREEN_DISTANCE] ?: NexVrSettings.DEFAULT.screenDistanceMeters)
                 .coerceIn(1.6f, 5.0f),
             brightnessBoost = (prefs[Keys.BRIGHTNESS_BOOST] ?: NexVrSettings.DEFAULT.brightnessBoost)
                 .coerceIn(0.7f, 1.5f),
+            screenLight = (prefs[Keys.SCREEN_LIGHT] ?: NexVrSettings.DEFAULT.screenLight)
+                .coerceIn(0.35f, 1.0f),
             sharpeningEnabled = prefs[Keys.SHARPENING] ?: NexVrSettings.DEFAULT.sharpeningEnabled,
+            textSharpness = (prefs[Keys.TEXT_SHARPNESS] ?: NexVrSettings.DEFAULT.textSharpness)
+                .coerceIn(0.85f, 1.25f),
             audioVolume = (prefs[Keys.AUDIO_VOLUME] ?: NexVrSettings.DEFAULT.audioVolume)
                 .coerceIn(0.0f, 1.0f),
             spatialAudioHint = prefs[Keys.SPATIAL_AUDIO] ?: NexVrSettings.DEFAULT.spatialAudioHint,
             performancePreset = PerformancePreset.fromName(prefs[Keys.PERFORMANCE_PRESET]),
+            saveBattery = prefs[Keys.SAVE_BATTERY] ?: NexVrSettings.DEFAULT.saveBattery,
+            cameraSleepDuringFilm = prefs[Keys.CAMERA_SLEEP_DURING_FILM]
+                ?: NexVrSettings.DEFAULT.cameraSleepDuringFilm,
             autoDetectFormat = prefs[Keys.AUTO_DETECT_FORMAT] ?: NexVrSettings.DEFAULT.autoDetectFormat,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: NexVrSettings.DEFAULT.keepScreenOn,
+            appLanguage = AppLanguage.fromName(prefs[Keys.APP_LANGUAGE]),
+            lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
             passthroughEnabled = prefs[Keys.PASSTHROUGH_ENABLED] ?: NexVrSettings.DEFAULT.passthroughEnabled,
             roomEnvironment = RoomEnvironment.fromName(prefs[Keys.ROOM_ENVIRONMENT]),
             passthroughZoom = (prefs[Keys.PASSTHROUGH_ZOOM] ?: NexVrSettings.DEFAULT.passthroughZoom)
@@ -138,17 +160,28 @@ class SettingsRepository(private val context: Context) {
     suspend fun setHeadTrackingEnabled(enabled: Boolean) = update { it[Keys.HEAD_TRACKING] = enabled }
     suspend fun setGyroSensitivity(value: Float) = update { it[Keys.GYRO_SENSITIVITY] = value.coerceIn(0.3f, 2.5f) }
     suspend fun setIpdMm(value: Float) = update { it[Keys.IPD_MM] = value.coerceIn(55.0f, 75.0f) }
+    suspend fun setScreenToLensMm(value: Float) = update { it[Keys.SCREEN_TO_LENS_MM] = value.coerceIn(35.0f, 80.0f) }
     suspend fun setFovDegrees(value: Float) = update { it[Keys.FOV_DEGREES] = value.coerceIn(70.0f, 115.0f) }
     suspend fun setBarrelDistortionEnabled(enabled: Boolean) = update { it[Keys.BARREL_DISTORTION] = enabled }
+    suspend fun setEdgeStraightening(value: Float) = update { it[Keys.EDGE_STRAIGHTENING] = value.coerceIn(0.0f, 0.32f) }
     suspend fun setScreenCurveStrength(value: Float) = update { it[Keys.SCREEN_CURVE] = value.coerceIn(0.0f, 1.0f) }
     suspend fun setScreenDistanceMeters(value: Float) = update { it[Keys.SCREEN_DISTANCE] = value.coerceIn(1.6f, 5.0f) }
     suspend fun setBrightnessBoost(value: Float) = update { it[Keys.BRIGHTNESS_BOOST] = value.coerceIn(0.7f, 1.5f) }
+    suspend fun setScreenLight(value: Float) = update { it[Keys.SCREEN_LIGHT] = value.coerceIn(0.35f, 1.0f) }
     suspend fun setSharpeningEnabled(enabled: Boolean) = update { it[Keys.SHARPENING] = enabled }
+    suspend fun setTextSharpness(value: Float) = update { it[Keys.TEXT_SHARPNESS] = value.coerceIn(0.85f, 1.25f) }
     suspend fun setAudioVolume(value: Float) = update { it[Keys.AUDIO_VOLUME] = value.coerceIn(0.0f, 1.0f) }
     suspend fun setSpatialAudioHint(enabled: Boolean) = update { it[Keys.SPATIAL_AUDIO] = enabled }
     suspend fun setPerformancePreset(preset: PerformancePreset) = update { it[Keys.PERFORMANCE_PRESET] = preset.name }
+    suspend fun setSaveBattery(enabled: Boolean) = update {
+        it[Keys.SAVE_BATTERY] = enabled
+        it[Keys.PERFORMANCE_PRESET] = if (enabled) PerformancePreset.BATTERY_SAVER.name else PerformancePreset.BALANCED.name
+    }
+    suspend fun setCameraSleepDuringFilm(enabled: Boolean) = update { it[Keys.CAMERA_SLEEP_DURING_FILM] = enabled }
     suspend fun setAutoDetectFormat(enabled: Boolean) = update { it[Keys.AUTO_DETECT_FORMAT] = enabled }
     suspend fun setKeepScreenOn(enabled: Boolean) = update { it[Keys.KEEP_SCREEN_ON] = enabled }
+    suspend fun setAppLanguage(language: AppLanguage) = update { it[Keys.APP_LANGUAGE] = language.name }
+    suspend fun setLastUpdateCheckMs(ts: Long) = update { it[Keys.LAST_UPDATE_CHECK_MS] = ts }
 
     suspend fun setPassthroughEnabled(enabled: Boolean) = update { it[Keys.PASSTHROUGH_ENABLED] = enabled }
     suspend fun setRoomEnvironment(env: RoomEnvironment) = update {

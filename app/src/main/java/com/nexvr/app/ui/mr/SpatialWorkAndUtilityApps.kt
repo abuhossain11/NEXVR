@@ -801,37 +801,121 @@ fun SpatialTranslateApp(
     translateSession: SpatialWebSession,
     isMirrorEye: Boolean
 ) {
+    var offlineMode by remember { mutableStateOf(false) }
+    var targetLang by remember { mutableStateOf("BN") }
+    var query by remember { mutableStateOf("") }
+
+    val offlinePhrasebook = remember {
+        listOf(
+            Triple("Hello", "হ্যালো (Hyalo)", "Hola / नमस्ते / مرحبا"),
+            Triple("How are you?", "কেমন আছেন? (Kemon achen?)", "¿Cómo estás? / कैसे हैं? / كيف حالك؟"),
+            Triple("Thank you", "ধন্যবাদ (Dhonnobad)", "Gracias / धन्यवाद / شكرا"),
+            Triple("Yes / No", "হ্যাঁ / না (Ha / Na)", "Sí / No"),
+            Triple("Open Menu", "মেনু খুলুন", "Abrir menú"),
+            Triple("Watch Cinema", "সিনেমা দেখুন", "Ver cine"),
+            Triple("Move Window", "জানালা সরান", "Mover ventana"),
+            Triple("Settings", "সেটিংস", "Ajustes / सेटिंग्स / الإعدادات"),
+            Triple("Zoom In / Out", "বড় / ছোট করুন", "Acercar / Alejar"),
+            Triple("Exit VR", "ভিআর থেকে বের হন", "Salir de VR")
+        )
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(NexSurfaceElevated)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             listOf(
                 "EN→BN" to "https://translate.google.com/?sl=en&tl=bn",
                 "EN→ES" to "https://translate.google.com/?sl=en&tl=es",
-                "EN→AR" to "https://translate.google.com/?sl=en&tl=ar",
-                "Auto" to "https://translate.google.com/"
+                "EN→HI" to "https://translate.google.com/?sl=en&tl=hi",
+                "EN→AR" to "https://translate.google.com/?sl=en&tl=ar"
             ).forEach { (label, url) ->
                 Surface(
-                    color = NexBlack,
+                    color = if (!offlineMode) NexBlack else NexSurface,
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(1.dp, NexBorder),
-                    modifier = Modifier.clickable { translateSession.load(url) }
+                    modifier = Modifier.clickable {
+                        offlineMode = false
+                        targetLang = label.takeLast(2)
+                        translateSession.load(url)
+                    }
                 ) {
-                    Text(label, color = NexCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    Text(label, color = NexCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
                 }
             }
+            Surface(
+                color = if (offlineMode) NexPurple.copy(alpha = 0.28f) else NexBlack,
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(1.dp, if (offlineMode) NexPurple else NexBorder),
+                modifier = Modifier.clickable { offlineMode = !offlineMode }
+            ) {
+                Text(
+                    if (offlineMode) "Web" else "Offline",
+                    color = NexPurple,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                )
+            }
         }
-        SpatialWebViewport(
-            session = translateSession,
-            isMirrorEye = isMirrorEye,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        )
+
+        if (offlineMode) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    color = NexBlack,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, NexBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = NexTextPrimary, fontSize = 12.sp),
+                        cursorBrush = SolidColor(NexCyan),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
+                val filtered = offlinePhrasebook.filter {
+                    query.isBlank() || it.first.contains(query, ignoreCase = true) ||
+                        it.second.contains(query, ignoreCase = true)
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(filtered) { (en, bn, multi) ->
+                        Surface(
+                            color = NexSurfaceElevated,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, NexBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Text(en, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NexCyan)
+                                Text(if (targetLang == "BN") bn else "$bn  •  $multi", fontSize = 10.sp, color = NexTextPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            SpatialWebViewport(
+                session = translateSession,
+                isMirrorEye = isMirrorEye,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+        }
     }
 }
 

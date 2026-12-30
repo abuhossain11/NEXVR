@@ -58,6 +58,10 @@ uniform float uBrightness;
 uniform float uDimming;
 uniform vec2 uAspectScale;
 uniform float uBarrelEnabled;
+uniform float uDistortionK;
+uniform float uLensScale;
+uniform float uSharpen;
+uniform vec2 uTexelSize;
 uniform float uLensShiftX;
 
 out vec4 fragColor;
@@ -69,23 +73,25 @@ float hash21(vec2 p) {
 }
 
 vec3 renderEnvironment(vec2 uv, float envId) {
-    vec2 p = uv + vec2(uHeadAngles.x * 0.12, uHeadAngles.y * 0.12);
+    vec2 p = uv + vec2(uHeadAngles.x * 0.14, uHeadAngles.y * 0.14);
     float y = p.y;
 
     if (envId < 1.5) {
-        // 1: Starry Night
-        vec3 sky = mix(vec3(0.02, 0.03, 0.08), vec3(0.005, 0.007, 0.020), smoothstep(0.2, 0.95, y));
-        vec2 grid = floor(p * 150.0);
-        vec2 f = fract(p * 150.0) - 0.5;
+        // 1: Starry Night with Milky Way band
+        vec3 sky = mix(vec3(0.025, 0.035, 0.095), vec3(0.005, 0.008, 0.024), smoothstep(0.2, 0.95, y));
+        float milky = exp(-pow((p.x - 0.5 + (y - 0.5) * 0.45) * 4.2, 2.0)) * 0.12;
+        vec2 grid = floor(p * 165.0);
+        vec2 f = fract(p * 165.0) - 0.5;
         float n = hash21(grid);
-        float star = smoothstep(0.18, 0.0, length(f)) * step(0.96, n) * (0.65 + 0.35 * sin(uTimeSec * 2.5 + n * 40.0));
+        float star = smoothstep(0.18, 0.0, length(f)) * step(0.955, n) * (0.65 + 0.35 * sin(uTimeSec * 2.5 + n * 40.0));
         float ground = 1.0 - smoothstep(0.28, 0.34, y);
-        return mix(sky + vec3(0.88, 0.94, 1.0) * star, vec3(0.025, 0.022, 0.038), ground);
+        return mix(sky + vec3(0.18, 0.28, 0.55) * milky + vec3(0.90, 0.95, 1.0) * star, vec3(0.025, 0.022, 0.038), ground);
     } else if (envId < 2.5) {
         // 2: Lake Sunrise
         vec3 sky = mix(vec3(0.92, 0.64, 0.38), vec3(0.24, 0.42, 0.68), smoothstep(0.35, 0.95, y));
         float lake = 1.0 - smoothstep(0.35, 0.38, y);
-        vec3 water = mix(vec3(0.12, 0.24, 0.38), vec3(0.95, 0.72, 0.45), exp(-abs(p.x - 0.5) * 8.0) * 0.5);
+        float shimmer = 0.06 * sin(p.y * 110.0 + uTimeSec * 1.8);
+        vec3 water = mix(vec3(0.12, 0.24, 0.38), vec3(0.95, 0.72, 0.45), exp(-abs(p.x - 0.5) * 8.0) * 0.5 + shimmer);
         return mix(sky, water, lake);
     } else if (envId < 3.5) {
         // 3: Venice Sunset
@@ -118,26 +124,29 @@ vec3 renderEnvironment(vec2 uv, float envId) {
         vec3 water = mix(vec3(0.06, 0.24, 0.42), vec3(0.72, 0.88, 0.98), 0.18 * sin(p.y * 90.0 + uTimeSec * 2.0) + 0.2);
         return mix(sky, water, sea);
     } else {
-        // 8: Sky Mirror / Cyber Grid
+        // 8: Sky Mirror / Cyber Horizon
         vec3 sky = mix(vec3(0.08, 0.16, 0.34), vec3(0.02, 0.03, 0.08), abs(y - 0.5) * 1.6);
         float horizonGlow = exp(-abs(y - 0.45) * 18.0);
-        return sky + vec3(0.25, 0.68, 0.95) * horizonGlow * 0.45;
+        float gridX = smoothstep(0.95, 1.0, abs(sin(p.x * 48.0)));
+        float floorMask = 1.0 - smoothstep(0.32, 0.42, y);
+        return sky + vec3(0.25, 0.68, 0.95) * (horizonGlow * 0.45 + gridX * floorMask * 0.22);
     }
 }
 
-vec2 applyBarrel(vec2 uv, float shiftX) {
+vec2 applyBarrel(vec2 uv, float shiftX, float k1) {
     vec2 center = vec2(0.5 + shiftX, 0.5);
     vec2 delta = (uv - center) * 2.0;
     float r2 = dot(delta, delta);
-    float scale = 1.0 + 0.16 * r2 + 0.05 * r2 * r2;
-    return center + (delta * scale) * 0.47;
+    float scale = 1.0 + k1 * r2 + (k1 * 0.30) * r2 * r2;
+    float normFactor = 0.5 / (1.0 + k1 * 0.45);
+    return center + (delta * scale) * normFactor;
 }
 
 void main() {
     vec2 baseUv = vRawUv;
     float vignette = 1.0;
-    if (uBarrelEnabled > 0.5) {
-        baseUv = applyBarrel(vRawUv, uLensShiftX);
+    if (uBarrelEnabled > 0.5 && uDistortionK > 0.005) {
+        baseUv = applyBarrel(vRawUv, uLensShiftX, uDistortionK);
         if (baseUv.x < 0.0 || baseUv.x > 1.0 || baseUv.y < 0.0 || baseUv.y > 1.0) {
             fragColor = vec4(0.012, 0.014, 0.024, 1.0);
             return;
@@ -153,8 +162,8 @@ void main() {
         return;
     }
 
-    // Center-crop aspect compensation + user zoom + alignment offset
-    vec2 centered = (baseUv - 0.5) * uAspectScale / max(uZoom, 0.5) + 0.5 + uOffset;
+    float effectiveZoom = max(uZoom * uLensScale, 0.5);
+    vec2 centered = (baseUv - 0.5) * uAspectScale / effectiveZoom + 0.5 + uOffset;
     if (centered.x < 0.0 || centered.x > 1.0 || centered.y < 0.0 || centered.y > 1.0) {
         fragColor = vec4(0.012, 0.015, 0.026, 1.0);
         return;
@@ -162,6 +171,16 @@ void main() {
 
     vec2 finalUv = clamp((uTexMatrix * vec4(centered, 0.0, 1.0)).xy, 0.0, 1.0);
     vec3 rgb = texture(uCameraTexture, finalUv).rgb;
+
+    if (uSharpen > 0.02) {
+        vec3 up = texture(uCameraTexture, clamp(finalUv + vec2(0.0, uTexelSize.y), 0.0, 1.0)).rgb;
+        vec3 down = texture(uCameraTexture, clamp(finalUv - vec2(0.0, uTexelSize.y), 0.0, 1.0)).rgb;
+        vec3 left = texture(uCameraTexture, clamp(finalUv - vec2(uTexelSize.x, 0.0), 0.0, 1.0)).rgb;
+        vec3 right = texture(uCameraTexture, clamp(finalUv + vec2(uTexelSize.x, 0.0), 0.0, 1.0)).rgb;
+        vec3 detail = rgb - (up + down + left + right) * 0.25;
+        rgb = clamp(rgb + detail * uSharpen, 0.0, 1.0);
+    }
+
     rgb = clamp(rgb * uBrightness, 0.0, 1.0) * (1.0 - uDimming) * vignette;
     fragColor = vec4(rgb, 1.0);
 }
@@ -285,7 +304,6 @@ class CameraPassthroughRenderer(
 
         val cfg = settings
         if (cinemaDarkTheaterActive) {
-            // Clean dark cinema theater void
             GLES30.glClearColor(0.01f, 0.012f, 0.022f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
             updateFps()
@@ -297,6 +315,11 @@ class CameraPassthroughRenderer(
             cfg.roomEnvironment.shaderId.toFloat()
         } else {
             0f
+        }
+        val sharpenAmount = if (cfg.saveBattery || !cfg.sharpeningEnabled) {
+            0f
+        } else {
+            ((cfg.textSharpness - 0.85f) * 1.4f).coerceIn(0f, 0.6f)
         }
 
         GLES30.glUseProgram(program)
@@ -315,6 +338,14 @@ class CameraPassthroughRenderer(
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uZoom"), cfg.passthroughZoom)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uBrightness"), cfg.passthroughBrightness)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uDimming"), cfg.passthroughDimming)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uDistortionK"), cfg.edgeStraightening)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uLensScale"), cfg.lensOpticalScale)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uSharpen"), sharpenAmount)
+        GLES30.glUniform2f(
+            GLES30.glGetUniformLocation(program, "uTexelSize"),
+            1f / cameraWidth.toFloat().coerceAtLeast(1f),
+            1f / cameraHeight.toFloat().coerceAtLeast(1f)
+        )
 
         if (cfg.vrModeEnabled) {
             val eyeW = (viewportWidth / 2).coerceAtLeast(1)

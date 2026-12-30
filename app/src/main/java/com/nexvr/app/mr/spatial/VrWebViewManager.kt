@@ -97,7 +97,7 @@ class SpatialWebSession(
         val target = when {
             trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
             trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
-            else -> "https://duckduckgo.com/?q=${android.net.Uri.encode(trimmed)}"
+            else -> "https://www.google.com/search?q=${android.net.Uri.encode(trimmed)}"
         }
         webView.loadUrl(target)
     }

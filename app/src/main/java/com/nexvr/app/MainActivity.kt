@@ -4,8 +4,13 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.graphics.SurfaceTexture
+import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -74,6 +80,7 @@ import com.nexvr.app.ui.components.NexVrWordmark
 import com.nexvr.app.ui.mr.CinemaEyeOverlay
 import com.nexvr.app.ui.mr.MixedRealityUiState
 import com.nexvr.app.ui.mr.MixedRealityViewModel
+import com.nexvr.app.ui.mr.PermissionSnapshot
 import com.nexvr.app.ui.mr.SettingsMutator
 import com.nexvr.app.ui.mr.SpatialAppActions
 import com.nexvr.app.ui.mr.SpatialAppData
@@ -99,6 +106,24 @@ class MainActivity : ComponentActivity() {
     private var cinemaGlView: VrGlSurfaceView? = null
     private var cameraController: CameraPassthroughController? = null
     private var pendingSurfaceTexture: SurfaceTexture? = null
+    private var displayManager: DisplayManager? = null
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            cameraController?.updateDisplayRotation(currentDisplayRotation())
+        }
+    }
+
+    private fun currentDisplayRotation(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.rotation ?: Surface.ROTATION_90
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.rotation
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -112,7 +137,13 @@ class MainActivity : ComponentActivity() {
             onCameraDimensions = { w, h ->
                 passthroughGlView?.renderer?.updateCameraDimensions(w, h)
             }
-        )
+        ).also {
+            it.targetRotation = currentDisplayRotation()
+        }
+
+        displayManager = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.also {
+            it.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+        }
 
         viewModel.onCinemaVideoSizeChanged = { w, h ->
             cinemaGlView?.renderer?.updateVideoDimensions(w, h)
@@ -123,6 +154,7 @@ class MainActivity : ComponentActivity() {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 val cameraStatus by cameraController!!.status.collectAsStateWithLifecycle()
                 val context = LocalContext.current
+                val density = LocalDensity.current
 
                 var showSplash by remember { mutableStateOf(true) }
                 var fps by remember { mutableIntStateOf(60) }
@@ -141,6 +173,12 @@ class MainActivity : ComponentActivity() {
                     viewModel.onMediaPermissionsResult()
                 }
 
+                val installPermLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult()
+                ) {
+                    viewModel.refreshInstallPermission()
+                }
+
                 val importVideoLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
                 ) { uri ->
@@ -155,7 +193,7 @@ class MainActivity : ComponentActivity() {
                     if (result.resultCode == Activity.RESULT_OK && result.data != null) {
                         viewModel.setRecordingStatus(
                             true,
-                            "Android MediaProjection permission granted. Screen capture session active (demo stream ready; stop anytime)."
+                            "Android MediaProjection permission granted. Screen capture session active."
                         )
                     } else {
                         viewModel.setRecordingStatus(
@@ -165,12 +203,25 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(state.settings.keepScreenOn) {
+                LaunchedEffect(state.settings.keepScreenOn, state.settings.screenLight) {
                     if (state.settings.keepScreenOn) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     }
+                    val attrs = window.attributes
+                    attrs.screenBrightness = state.settings.screenLight.coerceIn(0.35f, 1.0f)
+                    window.attributes = attrs
+                }
+
+                LaunchedEffect(
+                    state.settings.vrModeEnabled,
+                    state.settings.uiConvergenceOffset
+                ) {
+                    val vw = viewModel.pointerDispatcher.viewportWidthPx.coerceAtLeast(1)
+                    val stereoSign = if (state.settings.vrModeEnabled) 1f else 0f
+                    val convPx = with(density) { (state.settings.uiConvergenceOffset * 240f * stereoSign).dp.toPx() }
+                    viewModel.currentConvergenceShiftNormX = convPx / vw.toFloat()
                 }
 
                 LaunchedEffect(state.settings.headAnchorUiEnabled, state.settings.headTrackingEnabled) {
@@ -195,9 +246,23 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(state.hasCameraPermission, pendingSurfaceTexture, state.workspace.cinema.active) {
+                // Manage camera sleep during Cinema playback to save battery and reduce heat
+                LaunchedEffect(
+                    state.hasCameraPermission,
+                    pendingSurfaceTexture,
+                    state.workspace.cinema.active,
+                    state.workspace.cinema.controlsVisible,
+                    state.settings.cameraSleepDuringFilm
+                ) {
                     val st = pendingSurfaceTexture
-                    if (state.hasCameraPermission && st != null && !state.workspace.cinema.active) {
+                    val shouldSleepCamera = state.workspace.cinema.active &&
+                        state.settings.cameraSleepDuringFilm &&
+                        !state.workspace.cinema.controlsVisible
+
+                    if (!state.hasCameraPermission || shouldSleepCamera) {
+                        cameraController?.stopCamera()
+                        viewModel.handTrackingEngine.clearHands()
+                    } else if (st != null && !state.workspace.cinema.active) {
                         cameraController?.startCamera(this@MainActivity, st)
                     }
                 }
@@ -208,11 +273,14 @@ class MainActivity : ComponentActivity() {
                         override fun onImportVideo() = importVideoLauncher.launch(arrayOf("video/*"))
                         override fun onRequestMediaPermissions() =
                             mediaPermLauncher.launch(viewModel.requiredMediaPermissions())
+                        override fun onRequestInstallPermission() =
+                            installPermLauncher.launch(viewModel.createUnknownSourcesPermissionIntent())
                         override fun onLaunchAndroidApp(packageName: String) =
                             viewModel.launchInstalledApp(packageName)
                         override fun onNavigateParentDirectory() = viewModel.navigateParentDirectory()
                         override fun onOpenFileEntry(entry: FileEntryItem) = viewModel.openFileEntry(entry)
                         override fun onRecenterHead() = viewModel.headTracker.recenter()
+                        override fun onResetWindowPositions() = viewModel.windowManager.resetAllWindowPositions()
                         override fun onSaveNoteText(text: String) { viewModel.saveNoteText(text) }
                         override fun onSaveScriptText(text: String) { viewModel.saveScriptText(text) }
                         override fun onSavePulseBest(score: Int) { viewModel.savePulseBest(score) }
@@ -225,6 +293,15 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                                 screenCaptureLauncher.launch(mgr.createScreenCaptureIntent())
+                            }
+                        }
+                        override fun onCheckForUpdates() = viewModel.checkForUpdatesManually()
+                        override fun onDownloadUpdate() = viewModel.downloadUpdate()
+                        override fun onInstallDownloadedUpdate() {
+                            if (!viewModel.updateManager.canRequestPackageInstalls()) {
+                                installPermLauncher.launch(viewModel.createUnknownSourcesPermissionIntent())
+                            } else {
+                                viewModel.createInstallApkIntent()?.let { startActivity(it) }
                             }
                         }
                         override fun onUpdateSettings(transform: (SettingsMutator) -> Unit) =
@@ -453,13 +530,17 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         enterImmersiveMode()
         viewModel.headTracker.start()
+        viewModel.refreshInstallPermission()
         viewModel.browserSession.resume()
         viewModel.youtubeSession.resume()
         viewModel.translateSession.resume()
         passthroughGlView?.onResume()
         cinemaGlView?.onResume()
         val st = pendingSurfaceTexture
-        if (viewModel.checkCameraPermission() && st != null) {
+        val cinemaSleeping = viewModel.uiState.value.workspace.cinema.active &&
+            viewModel.uiState.value.settings.cameraSleepDuringFilm &&
+            !viewModel.uiState.value.workspace.cinema.controlsVisible
+        if (viewModel.checkCameraPermission() && st != null && !cinemaSleeping) {
             cameraController?.startCamera(this, st)
         }
     }
@@ -478,6 +559,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        displayManager?.unregisterDisplayListener(displayListener)
         cameraController?.shutdown()
         passthroughGlView?.releaseRenderer()
         cinemaGlView?.releaseRenderer()
@@ -671,7 +753,7 @@ private fun CameraOnboardingScreen(
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text(
-                                text = if (vrModeEnabled) "Mode: VR Split" else "Mode: Single Screen",
+                                text = if (vrModeEnabled) "Start VR with Headset" else "Use Without Headset",
                                 color = NexTextPrimary
                             )
                         }
@@ -682,9 +764,9 @@ private fun CameraOnboardingScreen(
                     modifier = Modifier.width(240.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FeatureRow(Icons.Rounded.CameraAlt, "Rear Camera Passthrough", "Live world + 5 VR spaces")
+                    FeatureRow(Icons.Rounded.CameraAlt, "Rear Camera Passthrough", "Live world + 8 VR spaces")
                     FeatureRow(Icons.Rounded.TouchApp, "2-Hand MediaPipe Tracking", "Point, pinch, scroll & resize")
-                    FeatureRow(Icons.Rounded.Sensors, "Cinema & Mini-Games", "Clean theater + 3D Hero showcase")
+                    FeatureRow(Icons.Rounded.Sensors, "Cinema, Games & Updates", "Clean theater + GitHub auto-updates")
                 }
             }
         }
@@ -726,11 +808,17 @@ private fun MixedRealityUiState.toAppData(): SpatialAppData = SpatialAppData(
     currentDirectoryPath = currentDirectoryPath,
     fileEntries = fileEntries,
     hasMediaPermission = hasMediaPermission,
+    permissions = PermissionSnapshot(
+        cameraGranted = hasCameraPermission,
+        mediaGranted = hasMediaPermission,
+        installPackagesGranted = hasInstallPermission
+    ),
     activeSensorLabel = activeSensorLabel,
     noteText = persistedData.noteText,
     scriptText = persistedData.scriptText,
     pulseBestScore = persistedData.pulseCatchBestScore,
     targetBestScore = persistedData.targetStrikeBestScore,
     isRecording = isRecording,
-    recordingStatusMessage = recordingStatusMessage
+    recordingStatusMessage = recordingStatusMessage,
+    updateState = updateState
 )

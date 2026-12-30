@@ -28,12 +28,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
@@ -45,11 +45,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +62,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,6 +76,7 @@ import com.nexvr.app.data.model.NexVrSettings
 import com.nexvr.app.data.model.PerformancePreset
 import com.nexvr.app.data.model.RoomEnvironment
 import com.nexvr.app.data.model.VideoItem
+import com.nexvr.app.i18n.AppLanguage
 import com.nexvr.app.mr.hand.GestureState
 import com.nexvr.app.mr.hand.HandTrackingSnapshot
 import com.nexvr.app.mr.spatial.SpatialWebSession
@@ -89,7 +87,6 @@ import com.nexvr.app.ui.components.formatFileSize
 import com.nexvr.app.ui.theme.NexBlack
 import com.nexvr.app.ui.theme.NexBorder
 import com.nexvr.app.ui.theme.NexCyan
-import com.nexvr.app.ui.theme.NexError
 import com.nexvr.app.ui.theme.NexPurple
 import com.nexvr.app.ui.theme.NexSurface
 import com.nexvr.app.ui.theme.NexSurfaceElevated
@@ -97,7 +94,7 @@ import com.nexvr.app.ui.theme.NexTextMuted
 import com.nexvr.app.ui.theme.NexTextPrimary
 import com.nexvr.app.ui.theme.NexTextSecondary
 import com.nexvr.app.ui.theme.NexWarning
-import java.util.Locale
+import com.nexvr.app.update.UpdateUiState
 
 data class SpatialAppData(
     val settings: NexVrSettings,
@@ -107,23 +104,27 @@ data class SpatialAppData(
     val currentDirectoryPath: String,
     val fileEntries: List<FileEntryItem>,
     val hasMediaPermission: Boolean,
+    val permissions: PermissionSnapshot,
     val activeSensorLabel: String,
     val noteText: String,
     val scriptText: String,
     val pulseBestScore: Int,
     val targetBestScore: Int,
     val isRecording: Boolean,
-    val recordingStatusMessage: String
+    val recordingStatusMessage: String,
+    val updateState: UpdateUiState
 )
 
 interface SpatialAppActions {
     fun onPlayVideoInCinema(video: VideoItem)
     fun onImportVideo()
     fun onRequestMediaPermissions()
+    fun onRequestInstallPermission()
     fun onLaunchAndroidApp(packageName: String)
     fun onNavigateParentDirectory()
     fun onOpenFileEntry(entry: FileEntryItem)
     fun onRecenterHead()
+    fun onResetWindowPositions()
     fun onSaveNoteText(text: String)
     fun onSaveScriptText(text: String)
     fun onSavePulseBest(score: Int)
@@ -131,6 +132,9 @@ interface SpatialAppActions {
     fun onSelectEnvironment(env: RoomEnvironment)
     fun onOpenApp(appType: VirtualAppType)
     fun onToggleRecording()
+    fun onCheckForUpdates()
+    fun onDownloadUpdate()
+    fun onInstallDownloadedUpdate()
     fun onUpdateSettings(transform: (SettingsMutator) -> Unit)
     fun onResetSettings()
 }
@@ -148,7 +152,14 @@ interface SettingsMutator {
     fun setInterfaceOffsetX(v: Float)
     fun setInterfaceOffsetY(v: Float)
     fun setIpdMm(v: Float)
+    fun setScreenToLensMm(v: Float)
     fun setBarrelDistortion(v: Boolean)
+    fun setEdgeStraightening(v: Float)
+    fun setScreenLight(v: Float)
+    fun setTextSharpness(v: Float)
+    fun setSaveBattery(v: Boolean)
+    fun setCameraSleepDuringFilm(v: Boolean)
+    fun setLanguage(lang: AppLanguage)
     fun setUiConvergence(v: Float)
     fun setHeadTracking(v: Boolean)
     fun setHeadAnchorUi(v: Boolean)
@@ -245,12 +256,30 @@ fun SpatialWindowContent(
             onRecenter = actions::onRecenterHead,
             onUpdate = actions::onUpdateSettings
         )
-        VirtualAppType.SETTINGS -> SpatialSettingsPanel(
+        VirtualAppType.SETTINGS -> SpatialBatashSettingsPanel(
             settings = data.settings,
             activeSensorLabel = data.activeSensorLabel,
+            permissions = data.permissions,
             onRecenter = actions::onRecenterHead,
+            onRequestMediaPermissions = actions::onRequestMediaPermissions,
+            onRequestInstallPermission = actions::onRequestInstallPermission,
+            onResetWindowPositions = actions::onResetWindowPositions,
+            onOpenApp = actions::onOpenApp,
             onUpdate = actions::onUpdateSettings,
             onReset = actions::onResetSettings
+        )
+        VirtualAppType.TUTORIAL -> SpatialTutorialApp(
+            onOpenSettings = { actions.onOpenApp(VirtualAppType.SETTINGS) }
+        )
+        VirtualAppType.ABOUT -> SpatialAboutApp(
+            onOpenUpdates = { actions.onOpenApp(VirtualAppType.UPDATES) }
+        )
+        VirtualAppType.UPDATES -> SpatialUpdateApp(
+            updateState = data.updateState,
+            onCheckNow = actions::onCheckForUpdates,
+            onDownloadAndInstall = actions::onDownloadUpdate,
+            onGrantInstallPermission = actions::onRequestInstallPermission,
+            onLaunchInstaller = actions::onInstallDownloadedUpdate
         )
         VirtualAppType.YOUTUBE -> SpatialWebBrowserApp(
             session = youtubeSession,
@@ -349,6 +378,8 @@ private fun SpatialWebBrowserApp(
                     singleLine = true,
                     textStyle = TextStyle(color = NexTextPrimary, fontSize = 11.sp),
                     cursorBrush = SolidColor(NexCyan),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { session.load(urlInput) }),
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                 )
             }
@@ -385,10 +416,10 @@ private fun SpatialWebBrowserApp(
                 )
             } else {
                 listOf(
-                    "DuckDuckGo" to "https://duckduckgo.com",
+                    "Google" to "https://www.google.com",
+                    "YouTube" to "https://m.youtube.com",
                     "Wikipedia" to "https://en.m.wikipedia.org",
-                    "GitHub" to "https://github.com",
-                    "Google" to "https://www.google.com"
+                    "GitHub" to "https://github.com/abuhossain11/NEXVR"
                 )
             }
             presets.forEach { (label, url) ->
@@ -632,147 +663,5 @@ private fun SpatialApplicationsApp(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SpatialSettingsPanel(
-    settings: NexVrSettings,
-    activeSensorLabel: String,
-    onRecenter: () -> Unit,
-    onUpdate: ((SettingsMutator) -> Unit) -> Unit,
-    onReset: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text("Window Distance & Position", style = MaterialTheme.typography.titleMedium, color = NexCyan)
-        SetSlider("Viewing Distance", String.format(Locale.US, "%.2f m", settings.windowDistanceMeters), settings.windowDistanceMeters, 1.1f..3.0f) { v ->
-            onUpdate { it.setWindowDistance(v) }
-        }
-        SetSlider("Window Scale", "${(settings.windowScale * 100).toInt()}%", settings.windowScale, 0.60f..1.15f) { v ->
-            onUpdate { it.setWindowScale(v) }
-        }
-        SetSlider("Interface Horizontal X", String.format(Locale.US, "%+.2f", settings.interfaceOffsetX), settings.interfaceOffsetX, -0.15f..0.15f) { v ->
-            onUpdate { it.setInterfaceOffsetX(v) }
-        }
-        SetSlider("Interface Vertical Y", String.format(Locale.US, "%+.2f", settings.interfaceOffsetY), settings.interfaceOffsetY, -0.15f..0.15f) { v ->
-            onUpdate { it.setInterfaceOffsetY(v) }
-        }
-
-        Text("Two-Hand Tracking & Gestures", style = MaterialTheme.typography.titleMedium, color = NexPurple)
-        SetToggle("Hand Tracking", settings.handTrackingEnabled) { v -> onUpdate { it.setHandTracking(v) } }
-        SetToggle("Show Hand Landmarks", settings.showHandSkeleton) { v -> onUpdate { it.setShowHandSkeleton(v) } }
-        SetToggle("Pointer Dot Visible", settings.pointerVisible) { v -> onUpdate { it.setPointerVisible(v) } }
-        SetToggle("Mirror Hand X Axis", settings.mirrorHandX) { v -> onUpdate { it.setMirrorHandX(v) } }
-        SetToggle("Two-Hand Pinch Resize", settings.twoHandResizeEnabled) { v -> onUpdate { it.setTwoHandResize(v) } }
-        SetSlider("Pointer Smoothing", "${(settings.pointerSmoothing * 100).toInt()}%", settings.pointerSmoothing, 0.15f..0.85f) { v ->
-            onUpdate { it.setPointerSmoothing(v) }
-        }
-        SetSlider("Pinch Sensitivity", String.format(Locale.US, "%.2f", settings.pinchThreshold), settings.pinchThreshold, 0.22f..0.52f) { v ->
-            onUpdate { it.setPinchThreshold(v) }
-        }
-
-        Text("Camera Passthrough Calibration", style = MaterialTheme.typography.titleMedium, color = NexCyan)
-        Text(
-            "Single rear camera provides monocular passthrough without stereo depth.",
-            style = MaterialTheme.typography.bodySmall,
-            color = NexTextMuted
-        )
-        SetToggle("Rear Camera Passthrough", settings.passthroughEnabled) { v -> onUpdate { it.setPassthroughEnabled(v) } }
-        SetSlider("Camera Zoom", String.format(Locale.US, "%.2fx", settings.passthroughZoom), settings.passthroughZoom, 0.75f..1.6f) { v ->
-            onUpdate { it.setPassthroughZoom(v) }
-        }
-        SetSlider("Camera Offset X", String.format(Locale.US, "%+.2f", settings.passthroughOffsetX), settings.passthroughOffsetX, -0.25f..0.25f) { v ->
-            onUpdate { it.setPassthroughOffsetX(v) }
-        }
-        SetSlider("Camera Offset Y", String.format(Locale.US, "%+.2f", settings.passthroughOffsetY), settings.passthroughOffsetY, -0.25f..0.25f) { v ->
-            onUpdate { it.setPassthroughOffsetY(v) }
-        }
-        SetSlider("Camera Brightness", "${(settings.passthroughBrightness * 100).toInt()}%", settings.passthroughBrightness, 0.5f..1.5f) { v ->
-            onUpdate { it.setPassthroughBrightness(v) }
-        }
-        SetSlider("Background Dimming", "${(settings.passthroughDimming * 100).toInt()}%", settings.passthroughDimming, 0f..0.85f) { v ->
-            onUpdate { it.setPassthroughDimming(v) }
-        }
-
-        Text("VR Display, IPD & Sensors ($activeSensorLabel)", style = MaterialTheme.typography.titleMedium, color = NexPurple)
-        SetToggle("VR Stereoscopic Split", settings.vrModeEnabled) { v -> onUpdate { it.setVrMode(v) } }
-        SetToggle("Optical Barrel Distortion", settings.barrelDistortionEnabled) { v -> onUpdate { it.setBarrelDistortion(v) } }
-        SetToggle("Head-Anchored UI", settings.headAnchorUiEnabled) { v -> onUpdate { it.setHeadAnchorUi(v) } }
-        SetSlider("IPD Eye Separation", "${settings.ipdMm.toInt()} mm", settings.ipdMm, 55f..75f) { v ->
-            onUpdate { it.setIpdMm(v) }
-        }
-        SetSlider("Gyro Sensitivity", String.format(Locale.US, "%.2fx", settings.gyroSensitivity), settings.gyroSensitivity, 0.3f..2.5f) { v ->
-            onUpdate { it.setGyroSensitivity(v) }
-        }
-        OutlinedButton(onClick = onRecenter, border = BorderStroke(1.dp, NexCyan)) {
-            Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = NexCyan, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Recenter View", color = NexCyan, fontSize = 11.sp)
-        }
-
-        Text("Cinema, Audio & Performance", style = MaterialTheme.typography.titleMedium, color = NexCyan)
-        SetToggle("Hide Pointer in Cinema Mode", settings.cinemaHidePointer) { v -> onUpdate { it.setCinemaHidePointer(v) } }
-        SetSlider("Cinema Screen Size", "${(settings.cinemaScreenSize * 100).toInt()}%", settings.cinemaScreenSize, 0.6f..1.5f) { v ->
-            onUpdate { it.setCinemaScreenSize(v) }
-        }
-        SetSlider("Cinema Distance", String.format(Locale.US, "%.1f m", settings.cinemaScreenDistance), settings.cinemaScreenDistance, 2.0f..5.0f) { v ->
-            onUpdate { it.setCinemaScreenDistance(v) }
-        }
-        SetSlider("Master Audio Volume", "${(settings.audioVolume * 100).toInt()}%", settings.audioVolume, 0f..1f) { v ->
-            onUpdate { it.setAudioVolume(v) }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PerformancePreset.entries.forEach { preset ->
-                val active = settings.performancePreset == preset
-                Surface(
-                    color = if (active) NexCyan.copy(alpha = 0.22f) else NexBlack,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, if (active) NexCyan else NexBorder),
-                    modifier = Modifier.weight(1f).clickable { onUpdate { it.setPerformancePreset(preset) } }
-                ) {
-                    Text(
-                        text = preset.label.substringBefore(" "),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (active) NexCyan else NexTextSecondary,
-                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp)
-                    )
-                }
-            }
-        }
-
-        Button(
-            onClick = onReset,
-            colors = ButtonDefaults.buttonColors(containerColor = NexError.copy(alpha = 0.22f), contentColor = NexError),
-            border = BorderStroke(1.dp, NexError)
-        ) {
-            Text("Reset Settings", fontWeight = FontWeight.Bold, fontSize = 11.sp)
-        }
-    }
-}
-
-@Composable
-private fun SetToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = NexTextPrimary, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedThumbColor = NexBlack, checkedTrackColor = NexCyan))
-    }
-}
-
-@Composable
-private fun SetSlider(label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, style = MaterialTheme.typography.bodySmall, color = NexTextSecondary)
-            Text(valueText, style = MaterialTheme.typography.labelMedium, color = NexCyan)
-        }
-        Slider(value = value, onValueChange = onChange, valueRange = range, colors = SliderDefaults.colors(thumbColor = NexCyan, activeTrackColor = NexCyan))
     }
 }

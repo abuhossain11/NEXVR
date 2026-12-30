@@ -2,7 +2,7 @@ package com.nexvr.app.ui.mr
 
 import android.Manifest
 import android.app.Application
-import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
@@ -16,11 +16,10 @@ import com.nexvr.app.data.media.InstalledAppItem
 import com.nexvr.app.data.model.NexVrSettings
 import com.nexvr.app.data.model.PerformancePreset
 import com.nexvr.app.data.model.RoomEnvironment
-import com.nexvr.app.data.model.StereoMode
 import com.nexvr.app.data.model.VideoFormatDetector
 import com.nexvr.app.data.model.VideoItem
-import com.nexvr.app.data.model.VrProjectionMode
 import com.nexvr.app.data.preferences.WorkspacePersistedData
+import com.nexvr.app.i18n.AppLanguage
 import com.nexvr.app.mr.camera.PassthroughProjectionInfo
 import com.nexvr.app.mr.hand.GestureConfig
 import com.nexvr.app.mr.hand.GestureProcessor
@@ -33,8 +32,9 @@ import com.nexvr.app.mr.spatial.SpatialWindowManager
 import com.nexvr.app.mr.spatial.SpatialWorkspaceState
 import com.nexvr.app.player.NexVrPlayerController
 import com.nexvr.app.player.PlayerUiState
+import com.nexvr.app.update.NexVrUpdateManager
+import com.nexvr.app.update.UpdateUiState
 import com.nexvr.app.vr.sensor.HeadTracker
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +47,7 @@ import java.io.File
 data class MixedRealityUiState(
     val hasCameraPermission: Boolean = false,
     val hasMediaPermission: Boolean = false,
+    val hasInstallPermission: Boolean = false,
     val settings: NexVrSettings = NexVrSettings.DEFAULT,
     val workspace: SpatialWorkspaceState = SpatialWorkspaceState(),
     val handSnapshot: HandTrackingSnapshot = HandTrackingSnapshot(),
@@ -60,7 +61,8 @@ data class MixedRealityUiState(
     val activeSensorLabel: String = "",
     val persistedData: WorkspacePersistedData = WorkspacePersistedData(),
     val isRecording: Boolean = false,
-    val recordingStatusMessage: String = "Ready to capture your NEXVR session via Android MediaProjection."
+    val recordingStatusMessage: String = "Ready to capture your NEXVR session via Android MediaProjection.",
+    val updateState: UpdateUiState = UpdateUiState()
 )
 
 class MixedRealityViewModel(application: Application) : AndroidViewModel(application) {
@@ -80,14 +82,16 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     val gestureProcessor = GestureProcessor()
     val windowManager = SpatialWindowManager()
     val pointerDispatcher = SpatialPointerDispatcher()
+    val updateManager = NexVrUpdateManager(application)
 
-    val browserSession = SpatialWebSession(application, "https://duckduckgo.com", desktopMode = false)
+    val browserSession = SpatialWebSession(application, "https://www.google.com", desktopMode = false)
     val youtubeSession = SpatialWebSession(application, "https://m.youtube.com", desktopMode = false)
     val translateSession = SpatialWebSession(application, "https://translate.google.com", desktopMode = false)
 
     var onCinemaVideoSizeChanged: ((Int, Int) -> Unit)? = null
     @Volatile var currentHeadShiftNormX: Float = 0f
     @Volatile var currentHeadShiftNormY: Float = 0f
+    @Volatile var currentConvergenceShiftNormX: Float = 0f
 
     val cinemaPlayerController = NexVrPlayerController(
         context = application,
@@ -110,6 +114,7 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
 
     private val cameraPermissionFlow = MutableStateFlow(checkCameraPermission())
     private val mediaPermissionFlow = MutableStateFlow(videoScanner.hasMediaPermission())
+    private val installPermissionFlow = MutableStateFlow(updateManager.canRequestPackageInstalls())
     private val videosFlow = MutableStateFlow<List<VideoItem>>(emptyList())
     private val imagesFlow = MutableStateFlow<List<GalleryImageItem>>(emptyList())
     private val appsFlow = MutableStateFlow<List<InstalledAppItem>>(emptyList())
@@ -133,11 +138,19 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     private val auxFlow = combine(
         cameraPermissionFlow,
         mediaPermissionFlow,
+        installPermissionFlow,
         workspaceDataRepo.dataFlow,
         cinemaPlayerController.uiState,
         recordingStateFlow
-    ) { cam, med, wData, playerUi, rec ->
-        AuxBundle(cam, med, wData, playerUi, rec.first, rec.second)
+    ) { values ->
+        val cam = values[0] as Boolean
+        val med = values[1] as Boolean
+        val inst = values[2] as Boolean
+        val wData = values[3] as WorkspacePersistedData
+        val playerUi = values[4] as PlayerUiState
+        @Suppress("UNCHECKED_CAST")
+        val rec = values[5] as Pair<Boolean, String>
+        AuxBundle(cam, med, inst, wData, playerUi, rec.first, rec.second)
     }
 
     val uiState: StateFlow<MixedRealityUiState> = combine(
@@ -146,7 +159,8 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
         windowManager.state,
         handTrackingEngine.snapshot,
         gestureStateFlow,
-        mediaStateFlow
+        mediaStateFlow,
+        updateManager.state
     ) { values ->
         val aux = values[0] as AuxBundle
         val settings = values[1] as NexVrSettings
@@ -154,10 +168,12 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
         val handSnap = values[3] as HandTrackingSnapshot
         val gesture = values[4] as GestureState
         val media = values[5] as MediaBundle
+        val upd = values[6] as UpdateUiState
 
         MixedRealityUiState(
             hasCameraPermission = aux.hasCam,
             hasMediaPermission = aux.hasMedia,
+            hasInstallPermission = aux.hasInstall,
             settings = settings,
             workspace = workspace,
             handSnapshot = handSnap,
@@ -171,7 +187,8 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
             activeSensorLabel = headTracker.capabilities.activeSensorLabel,
             persistedData = aux.workspaceData,
             isRecording = aux.isRecording,
-            recordingStatusMessage = aux.recordingMsg
+            recordingStatusMessage = aux.recordingMsg,
+            updateState = upd
         )
     }.stateIn(
         scope = viewModelScope,
@@ -179,6 +196,7 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
         initialValue = MixedRealityUiState(
             hasCameraPermission = checkCameraPermission(),
             hasMediaPermission = videoScanner.hasMediaPermission(),
+            hasInstallPermission = updateManager.canRequestPackageInstalls(),
             activeSensorLabel = headTracker.capabilities.activeSensorLabel
         )
     )
@@ -186,14 +204,57 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     init {
         refreshPermissionsAndData()
         observeSettingsAndHands()
+        checkUpdatesOnLaunch()
     }
+
+    private fun checkUpdatesOnLaunch() {
+        viewModelScope.launch {
+            val lastCheck = settingsRepo.settingsFlow.first().lastUpdateCheckMs
+            updateManager.checkForUpdates(
+                manual = false,
+                lastAutoCheckMs = lastCheck,
+                onRecordAutoCheck = { ts -> settingsRepo.setLastUpdateCheckMs(ts) }
+            )
+        }
+    }
+
+    fun checkForUpdatesManually() {
+        viewModelScope.launch {
+            val lastCheck = settingsRepo.settingsFlow.first().lastUpdateCheckMs
+            updateManager.checkForUpdates(
+                manual = true,
+                lastAutoCheckMs = lastCheck,
+                onRecordAutoCheck = { ts -> settingsRepo.setLastUpdateCheckMs(ts) }
+            )
+        }
+    }
+
+    fun downloadUpdate() {
+        viewModelScope.launch {
+            updateManager.downloadAndVerifyUpdate()
+        }
+    }
+
+    fun refreshInstallPermission() {
+        installPermissionFlow.value = updateManager.canRequestPackageInstalls()
+        updateManager.refreshInstallPermissionFlag()
+    }
+
+    fun createUnknownSourcesPermissionIntent(): Intent =
+        updateManager.createUnknownSourcesPermissionIntent()
+
+    fun createInstallApkIntent(): Intent? =
+        updateManager.createInstallApkIntent()
 
     private fun observeSettingsAndHands() {
         viewModelScope.launch {
             settingsRepo.settingsFlow.collect { cfg ->
                 handTrackingEngine.enabled = cfg.handTrackingEnabled
+                handTrackingEngine.saveBatteryMode = cfg.saveBattery ||
+                    cfg.performancePreset == PerformancePreset.BATTERY_SAVER
                 handTrackingEngine.pinchThreshold = cfg.pinchThreshold
                 handTrackingEngine.passthroughZoom = cfg.passthroughZoom
+                handTrackingEngine.lensOpticalScale = cfg.lensOpticalScale
                 handTrackingEngine.passthroughOffsetX = cfg.passthroughOffsetX
                 handTrackingEngine.passthroughOffsetY = cfg.passthroughOffsetY
                 handTrackingEngine.mirrorHandX = cfg.mirrorHandX
@@ -226,7 +287,7 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
                 val consumed = windowManager.handleHandGesture(
                     gesture = gesture,
                     uiScale = cfg.effectiveUiScale,
-                    shiftNormX = cfg.interfaceOffsetX + currentHeadShiftNormX,
+                    shiftNormX = cfg.interfaceOffsetX + currentHeadShiftNormX + currentConvergenceShiftNormX,
                     shiftNormY = cfg.interfaceOffsetY + currentHeadShiftNormY
                 )
                 pointerDispatcher.dispatchGesture(gesture, consumed)
@@ -263,6 +324,7 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     fun refreshPermissionsAndData() {
         cameraPermissionFlow.value = checkCameraPermission()
         mediaPermissionFlow.value = videoScanner.hasMediaPermission() || galleryScanner.hasImagePermission()
+        refreshInstallPermission()
         refreshMediaAndFiles()
         viewModelScope.launch {
             appsFlow.value = installedAppsRepo.loadLaunchableApps()
@@ -400,7 +462,14 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
             override fun setInterfaceOffsetX(v: Float) { viewModelScope.launch { settingsRepo.setInterfaceOffsetX(v) } }
             override fun setInterfaceOffsetY(v: Float) { viewModelScope.launch { settingsRepo.setInterfaceOffsetY(v) } }
             override fun setIpdMm(v: Float) { viewModelScope.launch { settingsRepo.setIpdMm(v) } }
+            override fun setScreenToLensMm(v: Float) { viewModelScope.launch { settingsRepo.setScreenToLensMm(v) } }
             override fun setBarrelDistortion(v: Boolean) { viewModelScope.launch { settingsRepo.setBarrelDistortionEnabled(v) } }
+            override fun setEdgeStraightening(v: Float) { viewModelScope.launch { settingsRepo.setEdgeStraightening(v) } }
+            override fun setScreenLight(v: Float) { viewModelScope.launch { settingsRepo.setScreenLight(v) } }
+            override fun setTextSharpness(v: Float) { viewModelScope.launch { settingsRepo.setTextSharpness(v) } }
+            override fun setSaveBattery(v: Boolean) { viewModelScope.launch { settingsRepo.setSaveBattery(v) } }
+            override fun setCameraSleepDuringFilm(v: Boolean) { viewModelScope.launch { settingsRepo.setCameraSleepDuringFilm(v) } }
+            override fun setLanguage(lang: AppLanguage) { viewModelScope.launch { settingsRepo.setAppLanguage(lang) } }
             override fun setUiConvergence(v: Float) { viewModelScope.launch { settingsRepo.setUiConvergenceOffset(v) } }
             override fun setHeadTracking(v: Boolean) { viewModelScope.launch { settingsRepo.setHeadTrackingEnabled(v) } }
             override fun setHeadAnchorUi(v: Boolean) { viewModelScope.launch { settingsRepo.setHeadAnchorUiEnabled(v) } }
@@ -422,7 +491,7 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun resetAllSettings() {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch {
             settingsRepo.resetToDefaults()
         }
     }
@@ -448,6 +517,7 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     private data class AuxBundle(
         val hasCam: Boolean,
         val hasMedia: Boolean,
+        val hasInstall: Boolean,
         val workspaceData: WorkspacePersistedData,
         val playerUi: PlayerUiState,
         val isRecording: Boolean,

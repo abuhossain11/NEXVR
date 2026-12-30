@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 class HandTrackingEngine(context: Context) {
 
@@ -25,10 +26,13 @@ class HandTrackingEngine(context: Context) {
     val snapshot: StateFlow<HandTrackingSnapshot> = _snapshot.asStateFlow()
 
     @Volatile
-    var pinchThreshold: Float = 0.36f
+    var pinchThreshold: Float = 0.37f
 
     @Volatile
     var enabled: Boolean = true
+
+    @Volatile
+    var saveBatteryMode: Boolean = false
 
     @Volatile
     var aspectScaleX: Float = 1.0f
@@ -37,7 +41,16 @@ class HandTrackingEngine(context: Context) {
     var aspectScaleY: Float = 1.0f
 
     @Volatile
+    var previewAspectRatio: Float = 16f / 9f
+
+    @Volatile
+    var analysisAspectRatio: Float = 16f / 9f
+
+    @Volatile
     var passthroughZoom: Float = 1.0f
+
+    @Volatile
+    var lensOpticalScale: Float = 1.0f
 
     @Volatile
     var passthroughOffsetX: Float = 0.0f
@@ -53,7 +66,9 @@ class HandTrackingEngine(context: Context) {
     private val isReleased = AtomicBoolean(false)
     private var lastFrameTimestampMs = 0L
 
-    private var reusableBitmap: Bitmap? = null
+    // Double-buffered bitmap ring so MediaPipe async thread never reads a bitmap mid-overwrite
+    private val bitmapRing = arrayOfNulls<Bitmap>(2)
+    private var ringSlot = 0
 
     init {
         initializeLandmarker()
@@ -92,9 +107,9 @@ class HandTrackingEngine(context: Context) {
                 .setBaseOptions(baseOptions)
                 .setRunningMode(RunningMode.LIVE_STREAM)
                 .setNumHands(2)
-                .setMinHandDetectionConfidence(0.50f)
-                .setMinHandPresenceConfidence(0.50f)
-                .setMinTrackingConfidence(0.50f)
+                .setMinHandDetectionConfidence(0.55f)
+                .setMinHandPresenceConfidence(0.55f)
+                .setMinTrackingConfidence(0.55f)
                 .setResultListener { result, inputImage ->
                     onLandmarkerResult(result, inputImage)
                 }
@@ -124,13 +139,21 @@ class HandTrackingEngine(context: Context) {
             val landmarker = handLandmarker ?: return
 
             val nowMs = SystemClock.uptimeMillis()
-            if (nowMs <= lastFrameTimestampMs) return
+            val minGapMs = if (saveBatteryMode) 50L else 1L
+            if (nowMs - lastFrameTimestampMs < minGapMs) return
             lastFrameTimestampMs = nowMs
+
+            val rot = imageProxy.imageInfo.rotationDegrees
+            val uprightW = if (rot == 90 || rot == 270) imageProxy.height else imageProxy.width
+            val uprightH = if (rot == 90 || rot == 270) imageProxy.width else imageProxy.height
+            if (uprightW > 0 && uprightH > 0) {
+                analysisAspectRatio = uprightW.toFloat() / uprightH.toFloat()
+            }
 
             val bitmap = extractRgbaBitmap(imageProxy) ?: return
             val mpImage = BitmapImageBuilder(bitmap).build()
             val imageOptions = ImageProcessingOptions.builder()
-                .setRotationDegrees(imageProxy.imageInfo.rotationDegrees)
+                .setRotationDegrees(rot)
                 .build()
 
             landmarker.detectAsync(mpImage, imageOptions, nowMs)
@@ -149,9 +172,11 @@ class HandTrackingEngine(context: Context) {
         val pixelStride = plane.pixelStride
 
         return if (pixelStride == 4 && rowStride == width * 4) {
-            val bmp = reusableBitmap?.takeIf { it.width == width && it.height == height }
+            val slot = ringSlot
+            ringSlot = (ringSlot + 1) and 1
+            val bmp = bitmapRing[slot]?.takeIf { it.width == width && it.height == height }
                 ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                    reusableBitmap = it
+                    bitmapRing[slot] = it
                 }
             val buffer = plane.buffer
             buffer.rewind()
@@ -164,15 +189,31 @@ class HandTrackingEngine(context: Context) {
 
     /**
      * Maps raw MediaPipe normalized coordinates into eye-viewport normalized coordinates matching
-     * the OpenGL passthrough aspect crop, zoom, and alignment offsets.
+     * the OpenGL passthrough aspect crop, zoom, lens distance scaling, and alignment offsets.
      */
     private fun mapCameraToViewport(rawX: Float, rawY: Float): Pair<Float, Float> {
         val cx = if (mirrorHandX) 1f - rawX else rawX
+
+        // Compensate if OEM camera HAL forces ImageAnalysis to a different aspect than Preview
+        var normX = cx
+        var normY = rawY
+        val pAspect = previewAspectRatio.coerceAtLeast(0.5f)
+        val aAspect = analysisAspectRatio.coerceAtLeast(0.5f)
+        if (abs(pAspect - aAspect) > 0.04f) {
+            if (pAspect > aAspect) {
+                val cropScaleY = aAspect / pAspect
+                normY = ((rawY - 0.5f) / cropScaleY) + 0.5f
+            } else {
+                val cropScaleX = pAspect / aAspect
+                normX = ((cx - 0.5f) / cropScaleX) + 0.5f
+            }
+        }
+
         val sx = aspectScaleX.coerceAtLeast(0.25f)
         val sy = aspectScaleY.coerceAtLeast(0.25f)
-        val zoom = passthroughZoom.coerceAtLeast(0.5f)
-        val vx = ((cx - 0.5f - passthroughOffsetX) * zoom / sx) + 0.5f
-        val vy = ((rawY - 0.5f + passthroughOffsetY) * zoom / sy) + 0.5f
+        val zoom = (passthroughZoom * lensOpticalScale).coerceAtLeast(0.5f)
+        val vx = ((normX - 0.5f - passthroughOffsetX) * zoom / sx) + 0.5f
+        val vy = ((normY - 0.5f + passthroughOffsetY) * zoom / sy) + 0.5f
         return vx.coerceIn(-0.08f, 1.08f) to vy.coerceIn(-0.08f, 1.08f)
     }
 
@@ -190,13 +231,15 @@ class HandTrackingEngine(context: Context) {
 
         for (i in allLandmarks.indices) {
             val rawLandmarks = allLandmarks[i]
+            val category = allHandedness.getOrNull(i)?.firstOrNull()
+            val rawLabel = category?.categoryName().orEmpty()
+            val confidence = category?.score() ?: 0.8f
+            if (confidence < 0.55f) continue
+
             val points = rawLandmarks.map { lm ->
                 val (vx, vy) = mapCameraToViewport(lm.x(), lm.y())
                 HandLandmarkPoint(x = vx, y = vy, z = lm.z())
             }
-            val category = allHandedness.getOrNull(i)?.firstOrNull()
-            val rawLabel = category?.categoryName().orEmpty()
-            val confidence = category?.score() ?: 0.8f
 
             val side = when {
                 rawLabel.equals("Left", ignoreCase = true) -> HandSide.LEFT
@@ -210,10 +253,15 @@ class HandTrackingEngine(context: Context) {
                 landmarks = points,
                 pinchThreshold = pinchThreshold
             ) ?: continue
+
+            // Filter out half-cropped edge ghost hands
+            if (tracked.palmCenter.x !in 0.01f..0.99f || tracked.palmCenter.y !in 0.01f..0.99f) {
+                continue
+            }
+
             candidates.add(side to tracked)
         }
 
-        // If two hands are detected with the same classifier label, assign by horizontal screen side
         if (candidates.size == 2 && candidates[0].first == candidates[1].first) {
             val sorted = candidates.sortedBy { it.second.palmCenter.x }
             leftHand = sorted[0].second.copy(side = HandSide.LEFT)
@@ -241,6 +289,10 @@ class HandTrackingEngine(context: Context) {
         )
     }
 
+    fun clearHands() {
+        _snapshot.update { it.copy(leftHand = null, rightHand = null, inferenceTimeMs = 0L) }
+    }
+
     fun release() {
         if (isReleased.compareAndSet(false, true)) {
             try {
@@ -248,7 +300,8 @@ class HandTrackingEngine(context: Context) {
             } catch (_: Throwable) {
             }
             handLandmarker = null
-            reusableBitmap = null
+            bitmapRing[0] = null
+            bitmapRing[1] = null
         }
     }
 

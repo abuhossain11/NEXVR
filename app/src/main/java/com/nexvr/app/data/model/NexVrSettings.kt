@@ -1,5 +1,7 @@
 package com.nexvr.app.data.model
 
+import com.nexvr.app.i18n.AppLanguage
+
 enum class RoomEnvironment(
     val label: String,
     val subtitle: String,
@@ -26,17 +28,25 @@ data class NexVrSettings(
     val headTrackingEnabled: Boolean = true,
     val gyroSensitivity: Float = 1.0f,
     val ipdMm: Float = 63.0f,
+    val screenToLensMm: Float = 52.0f,
     val fovDegrees: Float = 92.0f,
     val barrelDistortionEnabled: Boolean = true,
+    val edgeStraightening: Float = 0.16f,
     val screenCurveStrength: Float = 0.35f,
     val screenDistanceMeters: Float = 3.4f,
     val brightnessBoost: Float = 1.05f,
+    val screenLight: Float = 0.85f,
     val sharpeningEnabled: Boolean = true,
+    val textSharpness: Float = 1.0f,
     val audioVolume: Float = 1.0f,
     val spatialAudioHint: Boolean = true,
     val performancePreset: PerformancePreset = PerformancePreset.BALANCED,
+    val saveBattery: Boolean = false,
+    val cameraSleepDuringFilm: Boolean = true,
     val autoDetectFormat: Boolean = true,
     val keepScreenOn: Boolean = true,
+    val appLanguage: AppLanguage = AppLanguage.ENGLISH,
+    val lastUpdateCheckMs: Long = 0L,
     // Camera Passthrough & Calibration
     val passthroughEnabled: Boolean = true,
     val roomEnvironment: RoomEnvironment = RoomEnvironment.MY_ROOM,
@@ -76,6 +86,12 @@ data class NexVrSettings(
             val distanceFactor = (1.52f / windowDistanceMeters.coerceIn(1.2f, 3.2f)).coerceIn(0.48f, 1.10f)
             return (distanceFactor * windowScale).coerceIn(0.48f, 1.10f)
         }
+
+    /**
+     * Scales optical zoom factor slightly based on physical Screen-to-Lens distance (35mm..80mm).
+     */
+    val lensOpticalScale: Float
+        get() = (52.0f / screenToLensMm.coerceIn(35.0f, 80.0f)).coerceIn(0.75f, 1.35f)
 
     companion object {
         val DEFAULT = NexVrSettings()

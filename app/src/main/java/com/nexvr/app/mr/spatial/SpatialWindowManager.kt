@@ -30,14 +30,19 @@ enum class VirtualAppType(
     RECORD("Record", "Screen capture & tools", 0.50f, 0.44f),
     MARVEL_HERO("Marvel 3D", "Interactive 3D hero showcase", 0.58f, 0.60f),
 
-    // Phone & Dock
+    // Phone & System
     CONTROLS("Controls", "Quick distance, audio & optics", 0.54f, 0.56f),
-    SETTINGS("Settings", "Full NEXVR configuration", 0.60f, 0.62f),
+    SETTINGS("Settings", "Full NEXVR calibration & settings", 0.62f, 0.64f),
+    TUTORIAL("Tutorial", "Hand gestures & VR setup guide", 0.58f, 0.56f),
+    ABOUT("About", "NEXVR info, API links & credits", 0.56f, 0.54f),
+    UPDATES("Updates", "In-app GitHub Releases updater", 0.58f, 0.58f),
+
+    // Dock & Media
     YOUTUBE("YouTube", "Web video experience", 0.64f, 0.60f),
     BROWSER("Browser", "Embedded web browser", 0.64f, 0.60f),
     MEDIA_PLAYER("Media", "Local 360° / 180° / 3D videos", 0.58f, 0.58f),
-    CLIPBOARD("Copy", "Clipboard manager", 0.52f, 0.50f),
-    TRANSLATE("Translate", "Quick phrase & web translate", 0.58f, 0.56f),
+    CLIPBOARD("Clipboard", "Clipboard manager", 0.52f, 0.50f),
+    TRANSLATE("Translate", "Web & offline quick translate", 0.58f, 0.56f),
     FILE_MANAGER("Files", "Local storage browser", 0.56f, 0.56f),
     APPLICATIONS("Apps", "Installed Android apps", 0.58f, 0.58f)
 }
@@ -233,6 +238,18 @@ class SpatialWindowManager {
                 }
             }
             current.copy(windows = updated)
+        }
+    }
+
+    fun resetAllWindowPositions() {
+        _state.update { current ->
+            val reset = current.windows.mapIndexed { idx, w ->
+                val stagger = (idx % 4) * 0.03f
+                val x = ((1f - w.width) * 0.5f + stagger - 0.02f).coerceIn(0.05f, 1f - w.width - 0.04f)
+                val y = ((1f - w.height) * 0.43f + stagger - 0.02f).coerceIn(0.11f, 0.80f - w.height)
+                w.copy(x = x, y = y)
+            }
+            current.copy(windows = reset)
         }
     }
 

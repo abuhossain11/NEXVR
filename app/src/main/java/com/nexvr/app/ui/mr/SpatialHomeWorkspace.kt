@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Games
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -44,8 +45,10 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Videocam
@@ -75,6 +78,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexvr.app.data.media.MediaGalleryScanner
 import com.nexvr.app.data.media.VideoThumbnailCache
+import com.nexvr.app.i18n.NexLocalization
+import com.nexvr.app.i18n.NexStrings
 import com.nexvr.app.mr.hand.GestureState
 import com.nexvr.app.mr.hand.HandTrackingSnapshot
 import com.nexvr.app.mr.spatial.SpatialWebSession
@@ -97,10 +102,10 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-// Translucent charcoal glass matching reference screenshots (menu.jpg & places.jpg)
-private val RefPanelBg = Color(0xE0232221)
-private val RefPanelBorder = Color(0x669CA3AF)
-private val RefDockBg = Color(0xE2242322)
+// Dark translucent surfaces with subtle cyan/neon borders matching BatashVR + NEXVR aesthetics
+private val RefPanelBg = Color(0xDE161A24)
+private val RefPanelBorder = Color(0x6638BDF8)
+private val RefDockBg = Color(0xE2151923)
 
 @Composable
 fun SpatialEyeViewport(
@@ -123,6 +128,7 @@ fun SpatialEyeViewport(
     modifier: Modifier = Modifier
 ) {
     val cfg = appData.settings
+    val strings = remember(cfg.appLanguage) { NexLocalization.forLanguage(cfg.appLanguage) }
     var clockText by remember { mutableStateOf("") }
     var dateText by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
@@ -150,14 +156,14 @@ fun SpatialEyeViewport(
         val uiShiftX = convergenceShiftPx + userOffsetX + (if (cfg.headAnchorUiEnabled) headParallaxX else 0f)
         val uiShiftY = userOffsetY + (if (cfg.headAnchorUiEnabled) headParallaxY else 0f)
 
-        // Spatial UI plane scaled to comfortable VR viewing distance (not crowded near eyes)
+        // Spatial UI plane scaled to comfortable VR viewing distance
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .offset { IntOffset(uiShiftX.roundToInt(), uiShiftY.roundToInt()) }
                 .scale(effectiveScale)
         ) {
-            // 1. Compact Floating Top Status Bar (NEXVR logo, clock, L, R, FPS, latency, Menu, VR Split)
+            // 1. Compact Floating Top Status Bar (NEXVR logo, clock, L/R eye, LH/RH hands, FPS/latency, Menu, VR Split)
             Surface(
                 color = RefPanelBg,
                 shape = RoundedCornerShape(14.dp),
@@ -169,27 +175,36 @@ fun SpatialEyeViewport(
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     NexVrLogoMark(size = 18.dp)
                     NexVrWordmark(fontSizeSp = 11f)
                     Text(clockText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = NexTextPrimary)
-                    HandDotBadge("L", handSnapshot.leftHand != null, NexCyan)
-                    HandDotBadge("R", handSnapshot.rightHand != null, NexPurple)
+                    EyeIndicatorBadge(vrEnabled = cfg.vrModeEnabled, isMirrorEye = isMirrorEye)
+                    HandDotBadge("LH", handSnapshot.leftHand != null, NexCyan)
+                    HandDotBadge("RH", handSnapshot.rightHand != null, NexPurple)
                     Text(
                         text = "${fps}fps • ${handSnapshot.inferenceTimeMs}ms",
                         fontSize = 10.sp,
                         color = NexTextSecondary
                     )
+                    if (appData.updateState.isUpdateAvailable) {
+                        TopStatusChip(
+                            icon = Icons.Rounded.SystemUpdate,
+                            label = strings.updateAvailableBanner,
+                            active = true,
+                            onClick = { windowManager.openApp(VirtualAppType.UPDATES) }
+                        )
+                    }
                     TopStatusChip(
                         icon = Icons.Rounded.Menu,
-                        label = "Menu",
+                        label = strings.menu,
                         active = workspaceState.isDashboardVisible,
                         onClick = { windowManager.toggleDashboard() }
                     )
                     TopStatusChip(
                         icon = Icons.Rounded.ViewInAr,
-                        label = if (cfg.vrModeEnabled) "VR Split" else "Mono",
+                        label = if (cfg.vrModeEnabled) strings.vrSplit else strings.monoMode,
                         active = cfg.vrModeEnabled,
                         onClick = { actions.onUpdateSettings { it.setVrMode(!cfg.vrModeEnabled) } }
                     )
@@ -256,7 +271,7 @@ fun SpatialEyeViewport(
                 }
             }
 
-            // 4. Open Floating Windows (with places.jpg bottom X / < / move bar controls!)
+            // 4. Open Floating Windows (with places.jpg bottom X / < / white move bar controls)
             workspaceState.windows
                 .sortedBy { it.zOrder }
                 .forEach { win ->
@@ -291,6 +306,8 @@ fun SpatialEyeViewport(
             // 5. Main Floating Menu (exact Work / Explore / Phone structure from menu.jpg)
             if (workspaceState.isDashboardVisible) {
                 MainFloatingMenuPanel(
+                    strings = strings,
+                    textSharpness = cfg.textSharpness,
                     onOpenApp = { app -> windowManager.openApp(app) },
                     onExitApp = onExitApp,
                     modifier = Modifier
@@ -299,8 +316,9 @@ fun SpatialEyeViewport(
                 )
             }
 
-            // 6. Floating Bottom Application Dock (7 icons matching menu.jpg bottom dock)
+            // 6. Floating Bottom Application Dock (7 icons: YouTube, Browser, Cinema, Clipboard, Translate, Apps, More)
             BottomApplicationDock(
+                strings = strings,
                 menuOpen = workspaceState.isDashboardVisible,
                 onOpenApp = { app -> windowManager.openApp(app) },
                 onOpenCinema = { windowManager.enterCinemaMode() },
@@ -333,10 +351,13 @@ private data class MenuIconDef(
 
 @Composable
 private fun MainFloatingMenuPanel(
+    strings: NexStrings,
+    textSharpness: Float,
     onOpenApp: (VirtualAppType) -> Unit,
     onExitApp: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val labelColor = if (textSharpness >= 1.05f) Color.White else Color(0xFFF1F5F9)
     Column(
         modifier = modifier.fillMaxWidth(0.66f),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -355,10 +376,10 @@ private fun MainFloatingMenuPanel(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Welcome to NEXVR",
+                    text = strings.welcomeTitle,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = labelColor
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -368,18 +389,18 @@ private fun MainFloatingMenuPanel(
                     Icon(
                         imageVector = Icons.Rounded.Visibility,
                         contentDescription = null,
-                        tint = Color(0xFF38BDF8),
+                        tint = NexCyan,
                         modifier = Modifier.size(18.dp)
                     )
                     Column {
                         Text(
-                            text = "Look, then pinch",
+                            text = strings.lookThenPinch,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = labelColor
                         )
                         Text(
-                            text = "Point at an icon, touch thumb and index finger together to click.",
+                            text = strings.lookThenPinchDesc,
                             fontSize = 9.sp,
                             color = NexTextSecondary,
                             maxLines = 1,
@@ -390,7 +411,7 @@ private fun MainFloatingMenuPanel(
             }
         }
 
-        // Categorized Main Menu Card: Work / Explore / Phone (5-column aligned grid, zero horizontal scroll!)
+        // Categorized Main Menu Card: Work / Explore / Phone & System
         Surface(
             color = RefPanelBg,
             shape = RoundedCornerShape(18.dp),
@@ -404,35 +425,45 @@ private fun MainFloatingMenuPanel(
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 MenuSectionRow(
-                    title = "Work",
+                    title = strings.sectionWork,
                     items = listOf(
-                        MenuIconDef("Notes", Icons.Rounded.Description, Color(0xFFF5B82E)) { onOpenApp(VirtualAppType.NOTES) },
-                        MenuIconDef("Calculator", Icons.Rounded.Calculate, Color(0xFFF97316)) { onOpenApp(VirtualAppType.CALCULATOR) },
-                        MenuIconDef("Script", Icons.Rounded.FormatListBulleted, Color(0xFF10B981)) { onOpenApp(VirtualAppType.SCRIPT) },
-                        MenuIconDef("Keyboard", Icons.Rounded.Tune, Color(0xFF6B7280)) { onOpenApp(VirtualAppType.KEYBOARD) },
-                        MenuIconDef("Clock", Icons.Rounded.Schedule, Color(0xFF374151)) { onOpenApp(VirtualAppType.CLOCK) }
+                        MenuIconDef(strings.notes, Icons.Rounded.Description, Color(0xFFF5B82E)) { onOpenApp(VirtualAppType.NOTES) },
+                        MenuIconDef(strings.calculator, Icons.Rounded.Calculate, Color(0xFFF97316)) { onOpenApp(VirtualAppType.CALCULATOR) },
+                        MenuIconDef(strings.script, Icons.Rounded.FormatListBulleted, Color(0xFF10B981)) { onOpenApp(VirtualAppType.SCRIPT) },
+                        MenuIconDef(strings.keyboard, Icons.Rounded.Tune, Color(0xFF6B7280)) { onOpenApp(VirtualAppType.KEYBOARD) },
+                        MenuIconDef(strings.clock, Icons.Rounded.Schedule, Color(0xFF374151)) { onOpenApp(VirtualAppType.CLOCK) }
                     )
                 )
 
                 MenuSectionRow(
-                    title = "Explore",
+                    title = strings.sectionExplore,
                     items = listOf(
-                        MenuIconDef("Photo", Icons.Rounded.PhotoLibrary, Color(0xFFEC4899)) { onOpenApp(VirtualAppType.GALLERY) },
-                        MenuIconDef("Magnifier", Icons.Rounded.Search, Color(0xFF0EA5E9)) { onOpenApp(VirtualAppType.MAGNIFIER) },
-                        MenuIconDef("Games", Icons.Rounded.Games, Color(0xFF22C55E)) { onOpenApp(VirtualAppType.GAMES) },
-                        MenuIconDef("Room Decor", Icons.Rounded.Landscape, Color(0xFF06B6D4)) { onOpenApp(VirtualAppType.ROOM_DECOR) },
-                        MenuIconDef("Record", Icons.Rounded.Videocam, Color(0xFFEF4444)) { onOpenApp(VirtualAppType.RECORD) }
+                        MenuIconDef(strings.photo, Icons.Rounded.PhotoLibrary, Color(0xFFEC4899)) { onOpenApp(VirtualAppType.GALLERY) },
+                        MenuIconDef(strings.magnifier, Icons.Rounded.Search, Color(0xFF0EA5E9)) { onOpenApp(VirtualAppType.MAGNIFIER) },
+                        MenuIconDef(strings.places, Icons.Rounded.Landscape, Color(0xFF22C55E)) { onOpenApp(VirtualAppType.ROOM_DECOR) },
+                        MenuIconDef(strings.games, Icons.Rounded.Games, Color(0xFF06B6D4)) { onOpenApp(VirtualAppType.GAMES) },
+                        MenuIconDef(strings.marvel3d, Icons.Rounded.AccessibilityNew, Color(0xFFE11D48)) { onOpenApp(VirtualAppType.MARVEL_HERO) }
                     )
                 )
 
                 MenuSectionRow(
-                    title = "Phone & Showcase",
+                    title = strings.sectionPhone,
                     items = listOf(
-                        MenuIconDef("Controls", Icons.Rounded.Tune, Color(0xFF3B82F6)) { onOpenApp(VirtualAppType.CONTROLS) },
-                        MenuIconDef("Settings", Icons.Rounded.Settings, Color(0xFF6B7280)) { onOpenApp(VirtualAppType.SETTINGS) },
-                        MenuIconDef("Marvel 3D", Icons.Rounded.AccessibilityNew, Color(0xFFE11D48)) { onOpenApp(VirtualAppType.MARVEL_HERO) },
-                        MenuIconDef("Files", Icons.Rounded.Folder, Color(0xFF8B5CF6)) { onOpenApp(VirtualAppType.FILE_MANAGER) },
-                        MenuIconDef("Exit", Icons.AutoMirrored.Rounded.ExitToApp, Color(0xFF4B5563), onExitApp)
+                        MenuIconDef(strings.controls, Icons.Rounded.Tune, Color(0xFF3B82F6)) { onOpenApp(VirtualAppType.CONTROLS) },
+                        MenuIconDef(strings.settings, Icons.Rounded.Settings, Color(0xFF6B7280)) { onOpenApp(VirtualAppType.SETTINGS) },
+                        MenuIconDef(strings.record, Icons.Rounded.Videocam, Color(0xFFEF4444)) { onOpenApp(VirtualAppType.RECORD) },
+                        MenuIconDef(strings.updates, Icons.Rounded.SystemUpdate, Color(0xFF0EA5E9)) { onOpenApp(VirtualAppType.UPDATES) },
+                        MenuIconDef(strings.tutorial, Icons.Rounded.School, Color(0xFF8B5CF6)) { onOpenApp(VirtualAppType.TUTORIAL) }
+                    )
+                )
+
+                MenuSectionRow(
+                    title = "Files & App",
+                    items = listOf(
+                        MenuIconDef(strings.files, Icons.Rounded.Folder, Color(0xFF6366F1)) { onOpenApp(VirtualAppType.FILE_MANAGER) },
+                        MenuIconDef("Media", Icons.Rounded.Movie, Color(0xFF7C3AED)) { onOpenApp(VirtualAppType.MEDIA_PLAYER) },
+                        MenuIconDef(strings.about, Icons.Rounded.Info, Color(0xFF0284C7)) { onOpenApp(VirtualAppType.ABOUT) },
+                        MenuIconDef(strings.exit, Icons.AutoMirrored.Rounded.ExitToApp, Color(0xFF4B5563), onExitApp)
                     )
                 )
             }
@@ -465,12 +496,16 @@ private fun MenuSectionRow(
                     modifier = Modifier.weight(1f)
                 )
             }
+            repeat((5 - items.size).coerceAtLeast(0)) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
         }
     }
 }
 
 @Composable
 private fun BottomApplicationDock(
+    strings: NexStrings,
     menuOpen: Boolean,
     onOpenApp: (VirtualAppType) -> Unit,
     onOpenCinema: () -> Unit,
@@ -490,24 +525,24 @@ private fun BottomApplicationDock(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            MenuIconButton("YouTube", Icons.Rounded.PlayArrow, Color(0xFFEF4444), Modifier.weight(1f)) {
+            MenuIconButton(strings.youtube, Icons.Rounded.PlayArrow, Color(0xFFEF4444), Modifier.weight(1f)) {
                 onOpenApp(VirtualAppType.YOUTUBE)
             }
-            MenuIconButton("Browser", Icons.Rounded.NearMe, Color(0xFF3B82F6), Modifier.weight(1f)) {
+            MenuIconButton(strings.browser, Icons.Rounded.NearMe, Color(0xFF3B82F6), Modifier.weight(1f)) {
                 onOpenApp(VirtualAppType.BROWSER)
             }
-            MenuIconButton("Cinema", Icons.Rounded.Movie, Color(0xFF7C3AED), Modifier.weight(1f), onOpenCinema)
-            MenuIconButton("Copy", Icons.Rounded.ContentCopy, Color(0xFFF97316), Modifier.weight(1f)) {
+            MenuIconButton(strings.cinema, Icons.Rounded.Movie, Color(0xFF7C3AED), Modifier.weight(1f), onOpenCinema)
+            MenuIconButton(strings.clipboard, Icons.Rounded.ContentCopy, Color(0xFFF97316), Modifier.weight(1f)) {
                 onOpenApp(VirtualAppType.CLIPBOARD)
             }
-            MenuIconButton("Translate", Icons.Rounded.Translate, Color(0xFFEC4899), Modifier.weight(1f)) {
+            MenuIconButton(strings.translate, Icons.Rounded.Translate, Color(0xFFEC4899), Modifier.weight(1f)) {
                 onOpenApp(VirtualAppType.TRANSLATE)
             }
-            MenuIconButton("Apps", Icons.Rounded.Apps, Color(0xFF22C55E), Modifier.weight(1f)) {
+            MenuIconButton(strings.apps, Icons.Rounded.Apps, Color(0xFF22C55E), Modifier.weight(1f)) {
                 onOpenApp(VirtualAppType.APPLICATIONS)
             }
             MenuIconButton(
-                title = "More",
+                title = strings.more,
                 icon = Icons.Rounded.MoreHoriz,
                 bgColor = if (menuOpen) Color(0xFF0EA5E9) else Color(0xFF52525B),
                 modifier = Modifier.weight(1f),
@@ -587,7 +622,7 @@ private fun SpatialWindowFrame(
             shape = RoundedCornerShape(16.dp),
             border = BorderStroke(
                 width = if (isActive) 1.5.dp else 1.dp,
-                color = if (isActive) Color(0xFF38BDF8) else RefPanelBorder
+                color = if (isActive) Color(0xFF00D4FF) else RefPanelBorder
             ),
             modifier = Modifier
                 .width(wDp)
@@ -596,7 +631,6 @@ private fun SpatialWindowFrame(
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Clean slim header matching places.jpg top title
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -636,7 +670,6 @@ private fun SpatialWindowFrame(
                     }
                 }
 
-                // Subtle bottom-right resize handle
                 Surface(
                     color = Color(0x44FFFFFF),
                     shape = RoundedCornerShape(topStart = 8.dp),
@@ -697,7 +730,6 @@ private fun SpatialWindowFrame(
                 }
             }
 
-            // White pill move/drag bar under the window
             Surface(
                 color = Color(0xFFE5E7EB),
                 shape = RoundedCornerShape(50),
@@ -721,6 +753,29 @@ private fun SpatialWindowFrame(
 }
 
 @Composable
+private fun EyeIndicatorBadge(vrEnabled: Boolean, isMirrorEye: Boolean) {
+    val label = when {
+        !vrEnabled -> "MONO"
+        isMirrorEye -> "R EYE"
+        else -> "L EYE"
+    }
+    val accent = if (!vrEnabled) NexTextSecondary else if (isMirrorEye) NexPurple else NexCyan
+    Surface(
+        color = accent.copy(alpha = 0.20f),
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f))
+    ) {
+        Text(
+            text = label,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            color = accent,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+        )
+    }
+}
+
+@Composable
 private fun HandDotBadge(label: String, detected: Boolean, accent: Color) {
     Surface(
         color = if (detected) accent.copy(alpha = 0.25f) else NexBlack,
@@ -729,10 +784,10 @@ private fun HandDotBadge(label: String, detected: Boolean, accent: Color) {
     ) {
         Text(
             text = label,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             color = if (detected) accent else NexTextMuted,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
         )
     }
 }
