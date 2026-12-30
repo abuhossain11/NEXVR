@@ -130,10 +130,9 @@ fun CinemaEyeOverlay(
 
         // Viewing Mode: clean dark cinema with ZERO cursor dots or hand skeleton clutter!
         if (!cinema.controlsVisible) {
-            // Subtle edge-bottom pill only when no video is playing yet
             if (cinema.videoItem == null) {
                 Surface(
-                    color = NexSurface.copy(alpha = 0.8f),
+                    color = NexSurface.copy(alpha = 0.84f),
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, NexCyan.copy(alpha = 0.4f)),
                     modifier = Modifier
@@ -141,7 +140,7 @@ fun CinemaEyeOverlay(
                         .clickable { onShowControls() }
                 ) {
                     Text(
-                        text = "Tap or hold Open Palm to pick a movie",
+                        text = "Tap or hold Open Palm to open Cinema Controls",
                         color = NexTextPrimary,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
@@ -155,7 +154,7 @@ fun CinemaEyeOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .scale(settings.effectiveUiScale.coerceIn(0.65f, 0.95f))
+                .scale(settings.effectiveUiScale.coerceIn(0.60f, 0.92f))
                 .padding(12.dp)
         ) {
             // Top Cinema Bar

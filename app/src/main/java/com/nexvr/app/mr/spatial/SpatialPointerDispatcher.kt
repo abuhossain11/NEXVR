@@ -4,17 +4,27 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import com.nexvr.app.mr.hand.GestureState
+import kotlin.math.hypot
 
 /**
  * Translates stabilized hand-pinch gestures into real Android MotionEvents dispatched onto the
- * primary eye spatial view hierarchy, enabling native Compose clicks, sliders, list scrolling,
- * and WebView navigation/scrolling without touching the phone screen.
+ * primary eye ComposeView. Includes a pinch-down touch-slop deadzone (18px) so natural fingertip
+ * movement during a pinch click does not accidentally cancel clicks or trigger unintended drags.
  */
 class SpatialPointerDispatcher {
 
     private var targetView: View? = null
     private var activeDownTimeMs: Long = 0L
     private var isTouchDown: Boolean = false
+    private var downPx: Float = 0f
+    private var downPy: Float = 0f
+    private var exceededSlop: Boolean = false
+
+    val viewportWidthPx: Int
+        get() = targetView?.width ?: 0
+
+    val viewportHeightPx: Int
+        get() = targetView?.height ?: 0
 
     fun attachView(view: View?) {
         targetView = view
@@ -36,13 +46,14 @@ class SpatialPointerDispatcher {
                     activeDownTimeMs,
                     now,
                     MotionEvent.ACTION_CANCEL,
-                    px,
-                    py,
+                    downPx,
+                    downPy,
                     0
                 )
                 view.dispatchTouchEvent(cancel)
                 cancel.recycle()
                 isTouchDown = false
+                exceededSlop = false
             }
             return
         }
@@ -50,12 +61,15 @@ class SpatialPointerDispatcher {
         if (gesture.pinchJustStarted && !isTouchDown) {
             activeDownTimeMs = now
             isTouchDown = true
+            downPx = px
+            downPy = py
+            exceededSlop = false
             val down = MotionEvent.obtain(
                 activeDownTimeMs,
                 now,
                 MotionEvent.ACTION_DOWN,
-                px,
-                py,
+                downPx,
+                downPy,
                 0
             )
             view.dispatchTouchEvent(down)
@@ -64,12 +78,17 @@ class SpatialPointerDispatcher {
         }
 
         if (isTouchDown && gesture.isPinching) {
+            if (!exceededSlop && hypot(px - downPx, py - downPy) > TOUCH_SLOP_PX) {
+                exceededSlop = true
+            }
+            val moveX = if (exceededSlop) px else downPx
+            val moveY = if (exceededSlop) py else downPy
             val move = MotionEvent.obtain(
                 activeDownTimeMs,
                 now,
                 MotionEvent.ACTION_MOVE,
-                px,
-                py,
+                moveX,
+                moveY,
                 0
             )
             view.dispatchTouchEvent(move)
@@ -78,17 +97,24 @@ class SpatialPointerDispatcher {
         }
 
         if (isTouchDown && (gesture.pinchJustReleased || !gesture.isPinching)) {
+            val upX = if (exceededSlop) px else downPx
+            val upY = if (exceededSlop) py else downPy
             val up = MotionEvent.obtain(
                 activeDownTimeMs,
                 now,
                 MotionEvent.ACTION_UP,
-                px,
-                py,
+                upX,
+                upY,
                 0
             )
             view.dispatchTouchEvent(up)
             up.recycle()
             isTouchDown = false
+            exceededSlop = false
         }
+    }
+
+    companion object {
+        private const val TOUCH_SLOP_PX = 18f
     }
 }

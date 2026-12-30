@@ -69,51 +69,59 @@ float hash21(vec2 p) {
 }
 
 vec3 renderEnvironment(vec2 uv, float envId) {
-    // Shift sky/horizon smoothly with head orientation
     vec2 p = uv + vec2(uHeadAngles.x * 0.12, uHeadAngles.y * 0.12);
     float y = p.y;
 
     if (envId < 1.5) {
         // 1: Starry Night
-        vec3 sky = mix(vec3(0.02, 0.03, 0.08), vec3(0.006, 0.008, 0.022), smoothstep(0.2, 0.95, y));
-        vec2 grid = floor(p * 140.0);
-        vec2 f = fract(p * 140.0) - 0.5;
+        vec3 sky = mix(vec3(0.02, 0.03, 0.08), vec3(0.005, 0.007, 0.020), smoothstep(0.2, 0.95, y));
+        vec2 grid = floor(p * 150.0);
+        vec2 f = fract(p * 150.0) - 0.5;
         float n = hash21(grid);
-        float star = smoothstep(0.18, 0.0, length(f)) * step(0.965, n) * (0.65 + 0.35 * sin(uTimeSec * 2.5 + n * 40.0));
+        float star = smoothstep(0.18, 0.0, length(f)) * step(0.96, n) * (0.65 + 0.35 * sin(uTimeSec * 2.5 + n * 40.0));
         float ground = 1.0 - smoothstep(0.28, 0.34, y);
-        vec3 groundCol = vec3(0.025, 0.022, 0.04);
-        return mix(sky + vec3(0.85, 0.92, 1.0) * star, groundCol, ground);
+        return mix(sky + vec3(0.88, 0.94, 1.0) * star, vec3(0.025, 0.022, 0.038), ground);
     } else if (envId < 2.5) {
-        // 2: Aurora Lake
-        vec3 sky = mix(vec3(0.02, 0.08, 0.14), vec3(0.01, 0.02, 0.06), smoothstep(0.35, 1.0, y));
-        float wave = sin(p.x * 7.0 + uTimeSec * 0.5) * 0.06 + cos(p.x * 11.0 - uTimeSec * 0.3) * 0.04;
-        float aurora = exp(-abs(y - 0.64 - wave) * 14.0);
-        vec3 auroraCol = mix(vec3(0.0, 0.85, 0.68), vec3(0.45, 0.30, 0.95), sin(p.x * 3.0) * 0.5 + 0.5);
-        float lake = 1.0 - smoothstep(0.34, 0.38, y);
-        vec3 refl = mix(vec3(0.015, 0.04, 0.08), auroraCol * 0.35, aurora);
-        return mix(sky + auroraCol * aurora * 0.7, refl, lake);
+        // 2: Lake Sunrise
+        vec3 sky = mix(vec3(0.92, 0.64, 0.38), vec3(0.24, 0.42, 0.68), smoothstep(0.35, 0.95, y));
+        float lake = 1.0 - smoothstep(0.35, 0.38, y);
+        vec3 water = mix(vec3(0.12, 0.24, 0.38), vec3(0.95, 0.72, 0.45), exp(-abs(p.x - 0.5) * 8.0) * 0.5);
+        return mix(sky, water, lake);
     } else if (envId < 3.5) {
-        // 3: Sunset Coast
+        // 3: Venice Sunset
         vec3 horizon = mix(vec3(0.95, 0.42, 0.25), vec3(0.18, 0.12, 0.36), smoothstep(0.36, 0.92, y));
-        float sunDist = length((p - vec2(0.5, 0.46)) * vec2(1.4, 1.0));
-        float sun = smoothstep(0.14, 0.11, sunDist);
+        float sun = smoothstep(0.14, 0.11, length((p - vec2(0.5, 0.46)) * vec2(1.4, 1.0)));
         float ocean = 1.0 - smoothstep(0.34, 0.37, y);
         vec3 water = vec3(0.05, 0.09, 0.19) + vec3(0.9, 0.45, 0.2) * exp(-abs(p.x - 0.5) * 10.0) * 0.45;
         return mix(horizon + vec3(1.0, 0.78, 0.42) * sun, water, ocean);
     } else if (envId < 4.5) {
-        // 4: Snowy Peaks
-        vec3 sky = mix(vec3(0.14, 0.22, 0.38), vec3(0.03, 0.05, 0.12), smoothstep(0.35, 1.0, y));
-        float ridge = 0.36 + 0.09 * abs(sin(p.x * 6.5)) + 0.04 * cos(p.x * 15.0);
-        float mountain = 1.0 - smoothstep(ridge - 0.01, ridge + 0.01, y);
-        vec3 snow = mix(vec3(0.58, 0.68, 0.85), vec3(0.88, 0.93, 1.0), smoothstep(0.30, ridge, y));
-        return mix(sky, snow, mountain);
+        // 4: Cloudy Hills
+        vec3 sky = mix(vec3(0.62, 0.70, 0.78), vec3(0.28, 0.38, 0.52), smoothstep(0.35, 0.95, y));
+        float hill = 0.36 + 0.06 * sin(p.x * 5.0);
+        float grass = 1.0 - smoothstep(hill - 0.01, hill + 0.01, y);
+        return mix(sky, vec3(0.14, 0.22, 0.16), grass);
+    } else if (envId < 5.5) {
+        // 5: Pink Dawn
+        vec3 sky = mix(vec3(0.94, 0.54, 0.68), vec3(0.22, 0.18, 0.42), smoothstep(0.32, 0.95, y));
+        float ground = 1.0 - smoothstep(0.30, 0.34, y);
+        return mix(sky, vec3(0.12, 0.09, 0.16), ground);
+    } else if (envId < 6.5) {
+        // 6: Snowy Forest
+        vec3 sky = mix(vec3(0.68, 0.78, 0.88), vec3(0.32, 0.44, 0.62), smoothstep(0.36, 0.95, y));
+        float ridge = 0.36 + 0.08 * abs(sin(p.x * 7.0));
+        float snow = 1.0 - smoothstep(ridge - 0.01, ridge + 0.01, y);
+        return mix(sky, vec3(0.84, 0.90, 0.98), snow);
+    } else if (envId < 7.5) {
+        // 7: Ocean Shore
+        vec3 sky = mix(vec3(0.75, 0.86, 0.96), vec3(0.18, 0.44, 0.75), smoothstep(0.38, 0.96, y));
+        float sea = 1.0 - smoothstep(0.36, 0.38, y);
+        vec3 water = mix(vec3(0.06, 0.24, 0.42), vec3(0.72, 0.88, 0.98), 0.18 * sin(p.y * 90.0 + uTimeSec * 2.0) + 0.2);
+        return mix(sky, water, sea);
     } else {
-        // 5: Cyber Grid (dark theater/grid)
-        vec3 bg = vec3(0.015, 0.02, 0.045);
-        float floorMask = 1.0 - smoothstep(0.32, 0.38, y);
-        vec2 g = abs(fract(vec2(p.x * 16.0, (0.4 - y) * 24.0) - 0.5) - 0.5) / 0.05;
-        float line = (1.0 - min(min(g.x, g.y), 1.0)) * floorMask * 0.5;
-        return bg + vec3(0.0, 0.78, 1.0) * line;
+        // 8: Sky Mirror / Cyber Grid
+        vec3 sky = mix(vec3(0.08, 0.16, 0.34), vec3(0.02, 0.03, 0.08), abs(y - 0.5) * 1.6);
+        float horizonGlow = exp(-abs(y - 0.45) * 18.0);
+        return sky + vec3(0.25, 0.68, 0.95) * horizonGlow * 0.45;
     }
 }
 

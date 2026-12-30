@@ -5,12 +5,15 @@ enum class RoomEnvironment(
     val subtitle: String,
     val shaderId: Int
 ) {
-    MY_ROOM("My Room", "Live rear camera passthrough", 0),
-    STARRY_NIGHT("Starry Night", "Deep cosmos & nebula", 1),
-    AURORA_LAKE("Aurora Lake", "Northern lights horizon", 2),
-    SUNSET_COAST("Sunset Coast", "Warm twilight ocean", 3),
-    SNOWY_FOREST("Snowy Peaks", "Crisp alpine twilight", 4),
-    CYBER_GRID("Cyber Grid", "Neon spatial horizon", 5);
+    MY_ROOM("My Room", "Live rear camera", 0),
+    STARRY_NIGHT("Starry Night", "Clear cosmos", 1),
+    LAKE_SUNRISE("Lake Sunrise", "Morning shore", 2),
+    VENICE_SUNSET("Sunset Coast", "Warm twilight", 3),
+    CLOUDY_HILLS("Cloudy Hills", "Misty valley", 4),
+    PINK_DAWN("Pink Dawn", "Pastel horizon", 5),
+    SNOWY_FOREST("Snowy Forest", "Alpine pines", 6),
+    OCEAN_SHORE("Ocean Shore", "Coastal waves", 7),
+    SKY_MIRROR("Sky Mirror", "Pure sky dome", 8);
 
     companion object {
         fun fromName(name: String?): RoomEnvironment =
@@ -26,7 +29,7 @@ data class NexVrSettings(
     val fovDegrees: Float = 92.0f,
     val barrelDistortionEnabled: Boolean = true,
     val screenCurveStrength: Float = 0.35f,
-    val screenDistanceMeters: Float = 3.2f,
+    val screenDistanceMeters: Float = 3.4f,
     val brightnessBoost: Float = 1.05f,
     val sharpeningEnabled: Boolean = true,
     val audioVolume: Float = 1.0f,
@@ -41,10 +44,10 @@ data class NexVrSettings(
     val passthroughOffsetX: Float = 0.0f,
     val passthroughOffsetY: Float = 0.0f,
     val passthroughBrightness: Float = 1.0f,
-    val passthroughDimming: Float = 0.14f,
-    // Virtual Window Distance, Scale & Positioning (fixes oversized/too-close UI)
-    val windowDistanceMeters: Float = 1.85f, // 1.1m (closer) .. 3.0m (farther)
-    val windowScale: Float = 0.88f,          // 0.60x .. 1.15x
+    val passthroughDimming: Float = 0.10f,
+    // Virtual Window Distance, Scale & Positioning (comfortable recessed default)
+    val windowDistanceMeters: Float = 2.05f, // 1.2m (closer) .. 3.2m (farther)
+    val windowScale: Float = 0.90f,          // 0.65x .. 1.15x
     val interfaceOffsetX: Float = 0.0f,      // -0.15 .. +0.15
     val interfaceOffsetY: Float = 0.0f,      // -0.15 .. +0.15
     val uiConvergenceOffset: Float = 0.012f,
@@ -54,23 +57,24 @@ data class NexVrSettings(
     val showHandSkeleton: Boolean = true,
     val pointerVisible: Boolean = true,
     val mirrorHandX: Boolean = false,
-    val pointerSmoothing: Float = 0.44f,
-    val pinchThreshold: Float = 0.36f,
+    val pointerSmoothing: Float = 0.42f,
+    val pinchThreshold: Float = 0.37f,
     val openPalmHoldMs: Long = 450L,
     val twoHandResizeEnabled: Boolean = true,
     // Cinema Mode Settings
     val cinemaScreenSize: Float = 1.0f,
-    val cinemaScreenDistance: Float = 3.4f,
-    val cinemaHidePointer: Boolean = true
+    val cinemaScreenDistance: Float = 3.6f,
+    val cinemaHidePointer: Boolean = true,
+    val cinemaTheaterLighting: Float = 0.25f
 ) {
     /**
-     * Converts comfortable viewing distance + user scale into an effective spatial UI scale
-     * so floating panels sit naturally in front of the viewer rather than jammed against the eyes.
+     * Maps viewing distance (1.2m..3.2m) + user scale into a comfortable recessed scale so
+     * floating menus and windows never crowd the user's eyes.
      */
     val effectiveUiScale: Float
         get() {
-            val distanceFactor = (1.65f / windowDistanceMeters.coerceIn(1.1f, 3.0f)).coerceIn(0.55f, 1.15f)
-            return (distanceFactor * windowScale).coerceIn(0.50f, 1.15f)
+            val distanceFactor = (1.52f / windowDistanceMeters.coerceIn(1.2f, 3.2f)).coerceIn(0.48f, 1.10f)
+            return (distanceFactor * windowScale).coerceIn(0.48f, 1.10f)
         }
 
     companion object {

@@ -657,52 +657,62 @@ fun SpatialRoomDecorApp(
     onSelectEnvironment: (RoomEnvironment) -> Unit
 ) {
     val gradients = mapOf(
-        RoomEnvironment.MY_ROOM to listOf(Color(0xFF182235), Color(0xFF0A0D16)),
-        RoomEnvironment.STARRY_NIGHT to listOf(Color(0xFF11183D), Color(0xFF05060D)),
-        RoomEnvironment.AURORA_LAKE to listOf(Color(0xFF083D3B), Color(0xFF0E1B3A)),
-        RoomEnvironment.SUNSET_COAST to listOf(Color(0xFF8C3B2B), Color(0xFF1E1338)),
-        RoomEnvironment.SNOWY_FOREST to listOf(Color(0xFF39507A), Color(0xFF0F182D)),
-        RoomEnvironment.CYBER_GRID to listOf(Color(0xFF07283D), Color(0xFF070914))
+        RoomEnvironment.MY_ROOM to listOf(Color(0xFF42403E), Color(0xFF282625)),
+        RoomEnvironment.STARRY_NIGHT to listOf(Color(0xFF19224D), Color(0xFF060711)),
+        RoomEnvironment.LAKE_SUNRISE to listOf(Color(0xFFE3A66D), Color(0xFF28486B)),
+        RoomEnvironment.VENICE_SUNSET to listOf(Color(0xFFE6784B), Color(0xFF261847)),
+        RoomEnvironment.CLOUDY_HILLS to listOf(Color(0xFF8CA0B5), Color(0xFF2A3E2D)),
+        RoomEnvironment.PINK_DAWN to listOf(Color(0xFFDF85A8), Color(0xFF2C2250)),
+        RoomEnvironment.SNOWY_FOREST to listOf(Color(0xFF9EB4CC), Color(0xFF2E4362)),
+        RoomEnvironment.OCEAN_SHORE to listOf(Color(0xFF6DAFE0), Color(0xFF0B2B4A)),
+        RoomEnvironment.SKY_MIRROR to listOf(Color(0xFF3E78A8), Color(0xFF101F3E))
     )
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 110.dp),
+        columns = GridCells.Fixed(5),
         contentPadding = PaddingValues(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(RoomEnvironment.entries) { env ->
             val selected = env == activeEnvironment
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) NexCyan else NexBorder),
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
-                    .aspectRatio(1.25f)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable { onSelectEnvironment(env) }
             ) {
-                Box(
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Color(0xFF3B82F6) else NexBorder),
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Brush.linearGradient(gradients[env] ?: listOf(NexSurface, NexBlack)))
-                        .padding(8.dp)
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
                 ) {
-                    if (env == RoomEnvironment.MY_ROOM) {
-                        Icon(
-                            Icons.Rounded.Home,
-                            contentDescription = null,
-                            tint = NexTextPrimary,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(30.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.align(Alignment.BottomStart)) {
-                        Text(env.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NexTextPrimary)
-                        Text(env.subtitle, fontSize = 9.sp, color = NexTextSecondary, maxLines = 1)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Brush.linearGradient(gradients[env] ?: listOf(NexSurface, NexBlack))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (env == RoomEnvironment.MY_ROOM) {
+                            Icon(
+                                Icons.Rounded.Home,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
                     }
                 }
+                Text(
+                    text = env.label,
+                    fontSize = 9.sp,
+                    color = if (selected) NexCyan else NexTextPrimary,
+                    maxLines = 1
+                )
             }
         }
     }

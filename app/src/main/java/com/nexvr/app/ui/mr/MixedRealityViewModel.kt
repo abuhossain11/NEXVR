@@ -86,6 +86,8 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     val translateSession = SpatialWebSession(application, "https://translate.google.com", desktopMode = false)
 
     var onCinemaVideoSizeChanged: ((Int, Int) -> Unit)? = null
+    @Volatile var currentHeadShiftNormX: Float = 0f
+    @Volatile var currentHeadShiftNormY: Float = 0f
 
     val cinemaPlayerController = NexVrPlayerController(
         context = application,
@@ -221,7 +223,12 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
                     config = gestureCfg
                 )
                 gestureStateFlow.value = gesture
-                val consumed = windowManager.handleHandGesture(gesture)
+                val consumed = windowManager.handleHandGesture(
+                    gesture = gesture,
+                    uiScale = cfg.effectiveUiScale,
+                    shiftNormX = cfg.interfaceOffsetX + currentHeadShiftNormX,
+                    shiftNormY = cfg.interfaceOffsetY + currentHeadShiftNormY
+                )
                 pointerDispatcher.dispatchGesture(gesture, consumed)
             }
         }

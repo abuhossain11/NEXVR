@@ -181,9 +181,15 @@ class MainActivity : ComponentActivity() {
                         if (state.settings.headAnchorUiEnabled && state.settings.headTrackingEnabled) {
                             headParallaxX = (-yaw * 2.0f).coerceIn(-110f, 110f)
                             headParallaxY = (pitch * 2.0f).coerceIn(-85f, 85f)
+                            val vw = viewModel.pointerDispatcher.viewportWidthPx.coerceAtLeast(1)
+                            val vh = viewModel.pointerDispatcher.viewportHeightPx.coerceAtLeast(1)
+                            viewModel.currentHeadShiftNormX = headParallaxX / vw.toFloat()
+                            viewModel.currentHeadShiftNormY = headParallaxY / vh.toFloat()
                         } else {
                             headParallaxX = 0f
                             headParallaxY = 0f
+                            viewModel.currentHeadShiftNormX = 0f
+                            viewModel.currentHeadShiftNormY = 0f
                         }
                         delay(16L)
                     }

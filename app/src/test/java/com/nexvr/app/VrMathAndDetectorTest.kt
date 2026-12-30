@@ -181,7 +181,12 @@ class VrMathAndDetectorTest {
 
         assertTrue(near.effectiveUiScale > defaultCfg.effectiveUiScale)
         assertTrue(defaultCfg.effectiveUiScale > far.effectiveUiScale)
-        assertTrue(defaultCfg.effectiveUiScale < 0.90f)
+        assertTrue(defaultCfg.effectiveUiScale < 0.85f)
+
+        val mgr = SpatialWindowManager()
+        val (sx, sy) = mgr.eyeToSpatialPlane(0.5f, 0.5f, defaultCfg.effectiveUiScale)
+        assertEquals(0.5f, sx, 1e-4f)
+        assertEquals(0.5f, sy, 1e-4f)
     }
 
     private fun fakeHand(

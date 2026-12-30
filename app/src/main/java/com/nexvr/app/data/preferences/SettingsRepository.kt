@@ -63,6 +63,7 @@ class SettingsRepository(private val context: Context) {
         val CINEMA_SCREEN_SIZE = floatPreferencesKey("cinema_screen_size")
         val CINEMA_SCREEN_DISTANCE = floatPreferencesKey("cinema_screen_distance")
         val CINEMA_HIDE_POINTER = booleanPreferencesKey("cinema_hide_pointer")
+        val CINEMA_THEATER_LIGHTING = floatPreferencesKey("cinema_theater_lighting")
     }
 
     val settingsFlow: Flow<NexVrSettings> = context.settingsDataStore.data.map { prefs ->
@@ -102,9 +103,9 @@ class SettingsRepository(private val context: Context) {
             passthroughDimming = (prefs[Keys.PASSTHROUGH_DIMMING]
                 ?: NexVrSettings.DEFAULT.passthroughDimming).coerceIn(0.0f, 0.85f),
             windowDistanceMeters = (prefs[Keys.WINDOW_DISTANCE] ?: NexVrSettings.DEFAULT.windowDistanceMeters)
-                .coerceIn(1.1f, 3.0f),
+                .coerceIn(1.2f, 3.2f),
             windowScale = (prefs[Keys.WINDOW_SCALE] ?: NexVrSettings.DEFAULT.windowScale)
-                .coerceIn(0.60f, 1.15f),
+                .coerceIn(0.65f, 1.15f),
             interfaceOffsetX = (prefs[Keys.INTERFACE_OFFSET_X] ?: NexVrSettings.DEFAULT.interfaceOffsetX)
                 .coerceIn(-0.15f, 0.15f),
             interfaceOffsetY = (prefs[Keys.INTERFACE_OFFSET_Y] ?: NexVrSettings.DEFAULT.interfaceOffsetY)
@@ -127,7 +128,9 @@ class SettingsRepository(private val context: Context) {
                 .coerceIn(0.60f, 1.50f),
             cinemaScreenDistance = (prefs[Keys.CINEMA_SCREEN_DISTANCE]
                 ?: NexVrSettings.DEFAULT.cinemaScreenDistance).coerceIn(2.0f, 5.0f),
-            cinemaHidePointer = prefs[Keys.CINEMA_HIDE_POINTER] ?: NexVrSettings.DEFAULT.cinemaHidePointer
+            cinemaHidePointer = prefs[Keys.CINEMA_HIDE_POINTER] ?: NexVrSettings.DEFAULT.cinemaHidePointer,
+            cinemaTheaterLighting = (prefs[Keys.CINEMA_THEATER_LIGHTING]
+                ?: NexVrSettings.DEFAULT.cinemaTheaterLighting).coerceIn(0.0f, 0.8f)
         )
     }
 
@@ -158,8 +161,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setPassthroughBrightness(value: Float) = update { it[Keys.PASSTHROUGH_BRIGHTNESS] = value.coerceIn(0.5f, 1.5f) }
     suspend fun setPassthroughDimming(value: Float) = update { it[Keys.PASSTHROUGH_DIMMING] = value.coerceIn(0.0f, 0.85f) }
 
-    suspend fun setWindowDistanceMeters(value: Float) = update { it[Keys.WINDOW_DISTANCE] = value.coerceIn(1.1f, 3.0f) }
-    suspend fun setWindowScale(value: Float) = update { it[Keys.WINDOW_SCALE] = value.coerceIn(0.60f, 1.15f) }
+    suspend fun setWindowDistanceMeters(value: Float) = update { it[Keys.WINDOW_DISTANCE] = value.coerceIn(1.2f, 3.2f) }
+    suspend fun setWindowScale(value: Float) = update { it[Keys.WINDOW_SCALE] = value.coerceIn(0.65f, 1.15f) }
     suspend fun setInterfaceOffsetX(value: Float) = update { it[Keys.INTERFACE_OFFSET_X] = value.coerceIn(-0.15f, 0.15f) }
     suspend fun setInterfaceOffsetY(value: Float) = update { it[Keys.INTERFACE_OFFSET_Y] = value.coerceIn(-0.15f, 0.15f) }
     suspend fun setUiConvergenceOffset(value: Float) = update { it[Keys.UI_CONVERGENCE] = value.coerceIn(-0.04f, 0.06f) }
@@ -177,6 +180,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setCinemaScreenSize(value: Float) = update { it[Keys.CINEMA_SCREEN_SIZE] = value.coerceIn(0.60f, 1.50f) }
     suspend fun setCinemaScreenDistance(value: Float) = update { it[Keys.CINEMA_SCREEN_DISTANCE] = value.coerceIn(2.0f, 5.0f) }
     suspend fun setCinemaHidePointer(enabled: Boolean) = update { it[Keys.CINEMA_HIDE_POINTER] = enabled }
+    suspend fun setCinemaTheaterLighting(value: Float) = update { it[Keys.CINEMA_THEATER_LIGHTING] = value.coerceIn(0.0f, 0.8f) }
 
     suspend fun resetToDefaults() {
         context.settingsDataStore.edit { it.clear() }
