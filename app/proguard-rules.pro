@@ -1,8 +1,13 @@
-# Keep Media3, CameraX, MediaPipe, and NEXVR OpenGL classes
+# Keep Media3, CameraX, MediaPipe, and NEXVR OpenGL / Update classes
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
 -keep class androidx.camera.** { *; }
 -keep class com.google.mediapipe.** { *; }
 -dontwarn com.google.mediapipe.**
+-dontwarn javax.lang.model.**
+-dontwarn com.google.auto.value.**
+-dontwarn autovalue.shaded.**
 -keep class com.nexvr.app.vr.** { *; }
 -keep class com.nexvr.app.mr.** { *; }
+-keep class com.nexvr.app.update.** { *; }
+-keep class com.nexvr.app.config.** { *; }
