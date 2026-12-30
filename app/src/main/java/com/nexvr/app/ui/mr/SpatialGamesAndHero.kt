@@ -19,11 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Games
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.ThreeDRotation
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -170,7 +170,7 @@ fun SpatialGamesHubApp(
                             Text("Marvel 3D Hero Showcase", fontWeight = FontWeight.Bold, color = NexError, fontSize = 14.sp)
                             Text("Interactive 3D Arachnid Hero in your room", fontSize = 11.sp, color = NexTextSecondary)
                         }
-                        Icon(Icons.Rounded.ThreeDRotation, contentDescription = null, tint = NexError)
+                        Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = NexError)
                     }
                 }
             }
