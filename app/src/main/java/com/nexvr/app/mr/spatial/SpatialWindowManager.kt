@@ -1,6 +1,5 @@
 package com.nexvr.app.mr.spatial
 
-import android.os.SystemClock
 import com.nexvr.app.data.model.StereoMode
 import com.nexvr.app.data.model.VideoItem
 import com.nexvr.app.data.model.VrProjectionMode
@@ -89,7 +88,7 @@ class SpatialWindowManager {
     private var lastOpenActionMs = 0L
 
     fun toggleDashboard() {
-        val now = SystemClock.uptimeMillis()
+        val now = System.currentTimeMillis()
         if (now - lastMenuToggleMs < 240L) return
         lastMenuToggleMs = now
 
@@ -155,7 +154,7 @@ class SpatialWindowManager {
     }
 
     fun openApp(appType: VirtualAppType, fromParent: VirtualAppType? = null) {
-        val now = SystemClock.uptimeMillis()
+        val now = System.currentTimeMillis()
         if (now - lastOpenActionMs < 200L && _state.value.windows.any { it.appType == appType }) {
             return
         }
