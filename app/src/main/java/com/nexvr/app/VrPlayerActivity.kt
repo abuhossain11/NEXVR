@@ -3,7 +3,9 @@ package com.nexvr.app
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
+import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -57,7 +59,9 @@ class VrPlayerActivity : ComponentActivity() {
         activeProjection = resolvedItem.projectionMode
         activeStereo = resolvedItem.stereoMode
 
-        headTracker = HeadTracker(this)
+        headTracker = HeadTracker(this).also {
+            it.displayRotation = currentDisplayRotation()
+        }
         playerController = NexVrPlayerController(
             context = this,
             scope = lifecycleScope,
@@ -181,8 +185,18 @@ class VrPlayerActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         enterImmersiveMode()
+        headTracker.displayRotation = currentDisplayRotation()
         headTracker.start()
         glSurfaceView?.onResume()
+    }
+
+    private fun currentDisplayRotation(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.rotation ?: Surface.ROTATION_90
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.rotation
+        }
     }
 
     override fun onPause() {

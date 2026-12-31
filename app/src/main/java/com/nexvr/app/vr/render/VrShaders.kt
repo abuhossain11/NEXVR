@@ -130,10 +130,11 @@ vec2 applyBarrelDistortion(vec2 uv, float shiftX) {
     vec2 center = vec2(0.5 + shiftX, 0.5);
     vec2 delta = (uv - center) * 2.0;
     float r2 = dot(delta, delta);
-    float k1 = 0.20;
-    float k2 = 0.07;
-    float scale = 1.0 + k1 * r2 + k2 * r2 * r2;
-    return center + (delta * scale) * 0.455;
+    float k1 = 0.14;
+    float k2 = 0.04;
+    float edgeScale = 1.0 + k1 * 0.95 + k2 * 0.90;
+    float scale = (1.0 + k1 * r2 + k2 * r2 * r2) / edgeScale;
+    return center + (delta * scale) * 0.5;
 }
 
 void main() {
@@ -142,12 +143,9 @@ void main() {
 
     if (uDistortionEnabled > 0.5) {
         sampleUv = applyBarrelDistortion(vUv, uLensCenterShiftX);
-        if (sampleUv.x < 0.0 || sampleUv.x > 1.0 || sampleUv.y < 0.0 || sampleUv.y > 1.0) {
-            fragColor = vec4(0.015, 0.018, 0.028, 1.0);
-            return;
-        }
         vec2 edge = abs(sampleUv - 0.5) * 2.0;
-        vignette = 1.0 - smoothstep(0.86, 1.02, max(edge.x, edge.y));
+        vignette = 1.0 - smoothstep(0.95, 1.08, max(edge.x, edge.y));
+        sampleUv = clamp(sampleUv, 0.0, 1.0);
     }
 
     vec3 color = texture(uEyeTexture, sampleUv).rgb * vignette;

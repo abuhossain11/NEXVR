@@ -3,16 +3,21 @@ package com.nexvr.app
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
+import android.view.KeyEvent
 import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -112,7 +117,9 @@ class MainActivity : ComponentActivity() {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
-            cameraController?.updateDisplayRotation(currentDisplayRotation())
+            val rot = currentDisplayRotation()
+            cameraController?.updateDisplayRotation(rot)
+            viewModel.headTracker.displayRotation = rot
         }
     }
 
@@ -131,6 +138,8 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         enterImmersiveMode()
 
+        val initRot = currentDisplayRotation()
+        viewModel.headTracker.displayRotation = initRot
         cameraController = CameraPassthroughController(
             context = this,
             handTrackingEngine = viewModel.handTrackingEngine,
@@ -138,7 +147,7 @@ class MainActivity : ComponentActivity() {
                 passthroughGlView?.renderer?.updateCameraDimensions(w, h)
             }
         ).also {
-            it.targetRotation = currentDisplayRotation()
+            it.targetRotation = initRot
         }
 
         displayManager = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.also {
@@ -225,13 +234,16 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(state.settings.headAnchorUiEnabled, state.settings.headTrackingEnabled) {
+                    val headRotMat = FloatArray(16)
                     while (isActive) {
+                        viewModel.headTracker.writeRotationOnlyMatrix(headRotMat)
+                        passthroughGlView?.renderer?.updateHeadRotationMatrix(headRotMat)
                         val (yaw, pitch) = viewModel.headTracker.getCurrentAnglesDegrees()
-                        passthroughGlView?.renderer?.headYawRad = yaw * 0.01745f
-                        passthroughGlView?.renderer?.headPitchRad = pitch * 0.01745f
+                        viewModel.currentHeadYawDeg = yaw
+                        viewModel.currentHeadPitchDeg = pitch
                         if (state.settings.headAnchorUiEnabled && state.settings.headTrackingEnabled) {
-                            headParallaxX = (-yaw * 2.0f).coerceIn(-110f, 110f)
-                            headParallaxY = (pitch * 2.0f).coerceIn(-85f, 85f)
+                            headParallaxX = (-yaw * 4.5f).coerceIn(-210f, 210f)
+                            headParallaxY = (pitch * 4.5f).coerceIn(-150f, 150f)
                             val vw = viewModel.pointerDispatcher.viewportWidthPx.coerceAtLeast(1)
                             val vh = viewModel.pointerDispatcher.viewportHeightPx.coerceAtLeast(1)
                             viewModel.currentHeadShiftNormX = headParallaxX / vw.toFloat()
@@ -281,6 +293,14 @@ class MainActivity : ComponentActivity() {
                         override fun onOpenFileEntry(entry: FileEntryItem) = viewModel.openFileEntry(entry)
                         override fun onRecenterHead() = viewModel.headTracker.recenter()
                         override fun onResetWindowPositions() = viewModel.windowManager.resetAllWindowPositions()
+                        override fun onRequestAppPermissionsSettings() {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:$packageName")
+                                )
+                            )
+                        }
                         override fun onSaveNoteText(text: String) { viewModel.saveNoteText(text) }
                         override fun onSaveScriptText(text: String) { viewModel.saveScriptText(text) }
                         override fun onSavePulseBest(score: Int) { viewModel.savePulseBest(score) }
@@ -307,6 +327,12 @@ class MainActivity : ComponentActivity() {
                         override fun onUpdateSettings(transform: (SettingsMutator) -> Unit) =
                             viewModel.updateSettings(transform)
                         override fun onResetSettings() = viewModel.resetAllSettings()
+                    }
+                }
+
+                BackHandler {
+                    if (!viewModel.windowManager.handleSystemBack()) {
+                        finish()
                     }
                 }
 
@@ -369,7 +395,13 @@ class MainActivity : ComponentActivity() {
                                         .weight(1f)
                                         .fillMaxHeight()
                                 )
-                                Box(
+                                BackHandler {
+                    if (!viewModel.windowManager.handleSystemBack()) {
+                        finish()
+                    }
+                }
+
+                Box(
                                     modifier = Modifier
                                         .width(1.dp)
                                         .fillMaxHeight()
@@ -457,7 +489,13 @@ class MainActivity : ComponentActivity() {
                                         .fillMaxHeight()
                                 )
 
-                                Box(
+                                BackHandler {
+                    if (!viewModel.windowManager.handleSystemBack()) {
+                        finish()
+                    }
+                }
+
+                Box(
                                     modifier = Modifier
                                         .width(1.dp)
                                         .fillMaxHeight()
@@ -529,6 +567,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         enterImmersiveMode()
+        val rot = currentDisplayRotation()
+        viewModel.headTracker.displayRotation = rot
+        cameraController?.updateDisplayRotation(rot)
         viewModel.headTracker.start()
         viewModel.refreshInstallPermission()
         viewModel.browserSession.resume()
@@ -555,6 +596,21 @@ class MainActivity : ComponentActivity() {
         cameraController?.stopCamera()
         passthroughGlView?.onPause()
         cinemaGlView?.onPause()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val state = viewModel.uiState.value
+        val inGazeFallback = state.settings.gazeFallbackEnabled &&
+            state.handSnapshot.leftHand == null &&
+            state.handSnapshot.rightHand == null
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            keyCode == KeyEvent.KEYCODE_BUTTON_A ||
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP && inGazeFallback && !state.workspace.cinema.active)
+        ) {
+            viewModel.gestureProcessor.requestExternalClick()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onDestroy() {

@@ -48,10 +48,10 @@ in vec2 vRawUv;
 
 uniform samplerExternalOES uCameraTexture;
 uniform mat4 uTexMatrix;
+uniform mat4 uHeadWorldRot;
 uniform float uPassthroughEnabled;
 uniform float uEnvId;
 uniform float uTimeSec;
-uniform vec2 uHeadAngles;
 uniform float uZoom;
 uniform vec2 uOffset;
 uniform float uBrightness;
@@ -72,64 +72,72 @@ float hash21(vec2 p) {
     return fract(p.x * p.y);
 }
 
-vec3 renderEnvironment(vec2 uv, float envId) {
-    vec2 p = uv + vec2(uHeadAngles.x * 0.14, uHeadAngles.y * 0.14);
-    float y = p.y;
+// True 360-degree 3D ray-casted virtual environments supporting yaw, pitch, and roll
+vec3 renderEnvironment3D(vec3 dir, float envId) {
+    float elev = asin(clamp(dir.y, -1.0, 1.0)); // -PI/2 .. +PI/2
+    float azim = atan(dir.x, -dir.z);          // -PI .. +PI
+    float u = azim / 6.2831853 + 0.5;
+    float v = elev / 3.14159265 + 0.5;
 
     if (envId < 1.5) {
-        // 1: Starry Night with Milky Way band
-        vec3 sky = mix(vec3(0.025, 0.035, 0.095), vec3(0.005, 0.008, 0.024), smoothstep(0.2, 0.95, y));
-        float milky = exp(-pow((p.x - 0.5 + (y - 0.5) * 0.45) * 4.2, 2.0)) * 0.12;
-        vec2 grid = floor(p * 165.0);
-        vec2 f = fract(p * 165.0) - 0.5;
-        float n = hash21(grid);
-        float star = smoothstep(0.18, 0.0, length(f)) * step(0.955, n) * (0.65 + 0.35 * sin(uTimeSec * 2.5 + n * 40.0));
-        float ground = 1.0 - smoothstep(0.28, 0.34, y);
-        return mix(sky + vec3(0.18, 0.28, 0.55) * milky + vec3(0.90, 0.95, 1.0) * star, vec3(0.025, 0.022, 0.038), ground);
+        // 1: Starry Night 360° cosmos + horizon ground
+        vec3 sky = mix(vec3(0.025, 0.035, 0.095), vec3(0.004, 0.007, 0.022), smoothstep(0.0, 0.65, dir.y));
+        float milky = exp(-pow((dir.x * 0.65 + dir.y * 0.75) * 3.6, 2.0)) * 0.14;
+        vec2 starGrid = vec2(u * 260.0, v * 130.0);
+        vec2 cell = floor(starGrid);
+        vec2 f = fract(starGrid) - 0.5;
+        float n = hash21(cell);
+        float star = smoothstep(0.22, 0.0, length(f)) * step(0.95, n) * (0.65 + 0.35 * sin(uTimeSec * 2.4 + n * 40.0));
+        float ground = 1.0 - smoothstep(-0.08, 0.02, dir.y);
+        vec3 terrain = vec3(0.028, 0.025, 0.042) * (0.85 + 0.15 * sin(azim * 6.0));
+        return mix(sky + vec3(0.18, 0.28, 0.55) * milky + vec3(0.92, 0.96, 1.0) * star, terrain, ground);
     } else if (envId < 2.5) {
         // 2: Lake Sunrise
-        vec3 sky = mix(vec3(0.92, 0.64, 0.38), vec3(0.24, 0.42, 0.68), smoothstep(0.35, 0.95, y));
-        float lake = 1.0 - smoothstep(0.35, 0.38, y);
-        float shimmer = 0.06 * sin(p.y * 110.0 + uTimeSec * 1.8);
-        vec3 water = mix(vec3(0.12, 0.24, 0.38), vec3(0.95, 0.72, 0.45), exp(-abs(p.x - 0.5) * 8.0) * 0.5 + shimmer);
-        return mix(sky, water, lake);
+        vec3 sky = mix(vec3(0.92, 0.64, 0.38), vec3(0.20, 0.38, 0.66), smoothstep(0.0, 0.65, dir.y));
+        float sunGlow = exp(-length(dir - normalize(vec3(0.15, 0.12, -0.98))) * 6.0) * 0.45;
+        float lake = 1.0 - smoothstep(-0.03, 0.01, dir.y);
+        float shimmer = 0.05 * sin(dir.z * 70.0 + uTimeSec * 1.8);
+        vec3 water = mix(vec3(0.10, 0.22, 0.36), vec3(0.95, 0.72, 0.45), exp(-abs(azim) * 3.5) * 0.55 + shimmer);
+        return mix(sky + vec3(1.0, 0.82, 0.52) * sunGlow, water, lake);
     } else if (envId < 3.5) {
         // 3: Venice Sunset
-        vec3 horizon = mix(vec3(0.95, 0.42, 0.25), vec3(0.18, 0.12, 0.36), smoothstep(0.36, 0.92, y));
-        float sun = smoothstep(0.14, 0.11, length((p - vec2(0.5, 0.46)) * vec2(1.4, 1.0)));
-        float ocean = 1.0 - smoothstep(0.34, 0.37, y);
-        vec3 water = vec3(0.05, 0.09, 0.19) + vec3(0.9, 0.45, 0.2) * exp(-abs(p.x - 0.5) * 10.0) * 0.45;
+        vec3 horizon = mix(vec3(0.95, 0.42, 0.25), vec3(0.16, 0.11, 0.34), smoothstep(0.0, 0.6, dir.y));
+        float sun = smoothstep(0.11, 0.08, length(dir - normalize(vec3(0.0, 0.10, -0.99))));
+        float ocean = 1.0 - smoothstep(-0.02, 0.01, dir.y);
+        vec3 water = vec3(0.05, 0.09, 0.19) + vec3(0.9, 0.45, 0.2) * exp(-abs(azim) * 4.0) * 0.45;
         return mix(horizon + vec3(1.0, 0.78, 0.42) * sun, water, ocean);
     } else if (envId < 4.5) {
         // 4: Cloudy Hills
-        vec3 sky = mix(vec3(0.62, 0.70, 0.78), vec3(0.28, 0.38, 0.52), smoothstep(0.35, 0.95, y));
-        float hill = 0.36 + 0.06 * sin(p.x * 5.0);
-        float grass = 1.0 - smoothstep(hill - 0.01, hill + 0.01, y);
-        return mix(sky, vec3(0.14, 0.22, 0.16), grass);
+        vec3 sky = mix(vec3(0.62, 0.70, 0.78), vec3(0.28, 0.38, 0.52), smoothstep(0.0, 0.65, dir.y));
+        float hill = 0.04 * sin(azim * 4.0) + 0.02 * cos(azim * 9.0);
+        float grass = 1.0 - smoothstep(hill - 0.02, hill + 0.02, dir.y);
+        return mix(sky, vec3(0.14, 0.24, 0.16), grass);
     } else if (envId < 5.5) {
         // 5: Pink Dawn
-        vec3 sky = mix(vec3(0.94, 0.54, 0.68), vec3(0.22, 0.18, 0.42), smoothstep(0.32, 0.95, y));
-        float ground = 1.0 - smoothstep(0.30, 0.34, y);
-        return mix(sky, vec3(0.12, 0.09, 0.16), ground);
+        vec3 sky = mix(vec3(0.94, 0.54, 0.68), vec3(0.20, 0.16, 0.40), smoothstep(0.0, 0.65, dir.y));
+        float ground = 1.0 - smoothstep(-0.04, 0.01, dir.y);
+        return mix(sky, vec3(0.11, 0.09, 0.16), ground);
     } else if (envId < 6.5) {
         // 6: Snowy Forest
-        vec3 sky = mix(vec3(0.68, 0.78, 0.88), vec3(0.32, 0.44, 0.62), smoothstep(0.36, 0.95, y));
-        float ridge = 0.36 + 0.08 * abs(sin(p.x * 7.0));
-        float snow = 1.0 - smoothstep(ridge - 0.01, ridge + 0.01, y);
+        vec3 sky = mix(vec3(0.68, 0.78, 0.88), vec3(0.32, 0.44, 0.62), smoothstep(0.0, 0.65, dir.y));
+        float ridge = 0.06 * abs(sin(azim * 5.0));
+        float snow = 1.0 - smoothstep(ridge - 0.02, ridge + 0.02, dir.y);
         return mix(sky, vec3(0.84, 0.90, 0.98), snow);
     } else if (envId < 7.5) {
         // 7: Ocean Shore
-        vec3 sky = mix(vec3(0.75, 0.86, 0.96), vec3(0.18, 0.44, 0.75), smoothstep(0.38, 0.96, y));
-        float sea = 1.0 - smoothstep(0.36, 0.38, y);
-        vec3 water = mix(vec3(0.06, 0.24, 0.42), vec3(0.72, 0.88, 0.98), 0.18 * sin(p.y * 90.0 + uTimeSec * 2.0) + 0.2);
+        vec3 sky = mix(vec3(0.75, 0.86, 0.96), vec3(0.18, 0.44, 0.75), smoothstep(0.0, 0.65, dir.y));
+        float sea = 1.0 - smoothstep(-0.02, 0.01, dir.y);
+        vec3 water = mix(vec3(0.06, 0.24, 0.42), vec3(0.72, 0.88, 0.98), 0.15 * sin(elev * 60.0 + uTimeSec * 2.0) + 0.2);
         return mix(sky, water, sea);
     } else {
-        // 8: Sky Mirror / Cyber Horizon
-        vec3 sky = mix(vec3(0.08, 0.16, 0.34), vec3(0.02, 0.03, 0.08), abs(y - 0.5) * 1.6);
-        float horizonGlow = exp(-abs(y - 0.45) * 18.0);
-        float gridX = smoothstep(0.95, 1.0, abs(sin(p.x * 48.0)));
-        float floorMask = 1.0 - smoothstep(0.32, 0.42, y);
-        return sky + vec3(0.25, 0.68, 0.95) * (horizonGlow * 0.45 + gridX * floorMask * 0.22);
+        // 8: Sky Mirror / Cyber Grid
+        vec3 sky = mix(vec3(0.08, 0.16, 0.34), vec3(0.02, 0.03, 0.08), abs(dir.y));
+        float horizonGlow = exp(-abs(dir.y) * 10.0);
+        float floorMask = 1.0 - smoothstep(-0.08, -0.02, dir.y);
+        vec2 floorUv = dir.xz / min(dir.y, -0.05);
+        vec2 grid = abs(fract(floorUv * 0.8 - 0.5) - 0.5) / 0.04;
+        float gridLine = 1.0 - min(min(grid.x, grid.y), 1.0);
+        return sky + vec3(0.15, 0.65, 0.95) * (horizonGlow * 0.45 + gridLine * floorMask * 0.30);
     }
 }
 
@@ -137,9 +145,11 @@ vec2 applyBarrel(vec2 uv, float shiftX, float k1) {
     vec2 center = vec2(0.5 + shiftX, 0.5);
     vec2 delta = (uv - center) * 2.0;
     float r2 = dot(delta, delta);
-    float scale = 1.0 + k1 * r2 + (k1 * 0.30) * r2 * r2;
-    float normFactor = 0.5 / (1.0 + k1 * 0.45);
-    return center + (delta * scale) * normFactor;
+    float k2 = k1 * 0.25;
+    // Normalize so edges map inside [0..1] cleanly without large black borders
+    float edgeScale = 1.0 + k1 * 0.95 + k2 * 0.90;
+    float scale = (1.0 + k1 * r2 + k2 * r2 * r2) / edgeScale;
+    return center + (delta * scale) * 0.5;
 }
 
 void main() {
@@ -147,27 +157,23 @@ void main() {
     float vignette = 1.0;
     if (uBarrelEnabled > 0.5 && uDistortionK > 0.005) {
         baseUv = applyBarrel(vRawUv, uLensShiftX, uDistortionK);
-        if (baseUv.x < 0.0 || baseUv.x > 1.0 || baseUv.y < 0.0 || baseUv.y > 1.0) {
-            fragColor = vec4(0.012, 0.014, 0.024, 1.0);
-            return;
-        }
         vec2 edge = abs(baseUv - 0.5) * 2.0;
-        vignette = 1.0 - smoothstep(0.88, 1.02, max(edge.x, edge.y));
+        vignette = 1.0 - smoothstep(0.95, 1.08, max(edge.x, edge.y));
+        baseUv = clamp(baseUv, 0.0, 1.0);
     }
 
     if (uPassthroughEnabled < 0.5 || uEnvId > 0.5) {
         float envToDraw = uEnvId > 0.5 ? uEnvId : 5.0;
-        vec3 envColor = renderEnvironment(baseUv, envToDraw) * (1.0 - uDimming * 0.65) * vignette;
+        vec2 ndc = (baseUv - 0.5) * 2.0;
+        vec3 localRay = normalize(vec3(ndc.x * 1.1, ndc.y * 0.9, -1.0));
+        vec3 worldRay = normalize((uHeadWorldRot * vec4(localRay, 0.0)).xyz);
+        vec3 envColor = renderEnvironment3D(worldRay, envToDraw) * (1.0 - uDimming * 0.65) * vignette;
         fragColor = vec4(envColor, 1.0);
         return;
     }
 
-    float effectiveZoom = max(uZoom * uLensScale, 0.5);
-    vec2 centered = (baseUv - 0.5) * uAspectScale / effectiveZoom + 0.5 + uOffset;
-    if (centered.x < 0.0 || centered.x > 1.0 || centered.y < 0.0 || centered.y > 1.0) {
-        fragColor = vec4(0.012, 0.015, 0.026, 1.0);
-        return;
-    }
+    float effectiveZoom = max(uZoom * uLensScale, 0.85);
+    vec2 centered = clamp((baseUv - 0.5) * uAspectScale / effectiveZoom + 0.5 + uOffset, 0.0, 1.0);
 
     vec2 finalUv = clamp((uTexMatrix * vec4(centered, 0.0, 1.0)).xy, 0.0, 1.0);
     vec3 rgb = texture(uCameraTexture, finalUv).rgb;
@@ -202,11 +208,15 @@ class CameraPassthroughRenderer(
     @Volatile
     var cinemaDarkTheaterActive: Boolean = false
 
-    @Volatile
-    var headYawRad: Float = 0f
+    private val headViewMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
+    private val headWorldRotMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
 
-    @Volatile
-    var headPitchRad: Float = 0f
+    fun updateHeadRotationMatrix(worldToHeadMatrix: FloatArray) {
+        synchronized(headViewMatrix) {
+            worldToHeadMatrix.copyInto(headViewMatrix)
+            Matrix.transposeM(headWorldRotMatrix, 0, headViewMatrix, 0)
+        }
+    }
 
     @Volatile
     private var cameraWidth = 1280
@@ -322,19 +332,24 @@ class CameraPassthroughRenderer(
             ((cfg.textSharpness - 0.85f) * 1.4f).coerceIn(0f, 0.6f)
         }
 
+        val rotCopy = FloatArray(16)
+        synchronized(headViewMatrix) {
+            headWorldRotMatrix.copyInto(rotCopy)
+        }
+
         GLES30.glUseProgram(program)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexId)
 
         GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uCameraTexture"), 0)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(program, "uTexMatrix"), 1, false, texMatrix, 0)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(program, "uHeadWorldRot"), 1, false, rotCopy, 0)
         GLES30.glUniform1f(
             GLES30.glGetUniformLocation(program, "uPassthroughEnabled"),
             if (cfg.passthroughEnabled) 1f else 0f
         )
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uEnvId"), envId)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uTimeSec"), timeSec)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uHeadAngles"), headYawRad, headPitchRad)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uZoom"), cfg.passthroughZoom)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uBrightness"), cfg.passthroughBrightness)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uDimming"), cfg.passthroughDimming)
@@ -351,13 +366,13 @@ class CameraPassthroughRenderer(
             val eyeW = (viewportWidth / 2).coerceAtLeast(1)
             val eyeH = viewportHeight
             val (sx, sy) = computeAspectScale(eyeW, eyeH)
-            val ipdShift = ((cfg.ipdMm - 63f) / 63f) * 0.05f
+            val ipdShift = ((cfg.ipdMm - 63f) / 63f) * 0.04f
 
             for (eye in 0..1) {
                 val xOrigin = if (eye == 0) 0 else eyeW
                 GLES30.glViewport(xOrigin, 0, eyeW, eyeH)
                 val shift = if (eye == 0) ipdShift else -ipdShift
-                val eyeOffsetX = cfg.passthroughOffsetX + (if (eye == 0) -0.008f else 0.008f)
+                val eyeOffsetX = cfg.passthroughOffsetX + (if (eye == 0) -0.006f else 0.006f)
                 GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uOffset"), eyeOffsetX, cfg.passthroughOffsetY)
                 GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uAspectScale"), sx, sy)
                 GLES30.glUniform1f(

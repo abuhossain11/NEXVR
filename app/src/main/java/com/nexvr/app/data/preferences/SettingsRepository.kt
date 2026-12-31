@@ -67,6 +67,9 @@ class SettingsRepository(private val context: Context) {
         val POINTER_SMOOTHING = floatPreferencesKey("pointer_smoothing")
         val PINCH_THRESHOLD = floatPreferencesKey("pinch_threshold")
         val OPEN_PALM_HOLD_MS = longPreferencesKey("open_palm_hold_ms")
+        val OPEN_PALM_MENU_ENABLED = booleanPreferencesKey("open_palm_menu_enabled")
+        val GAZE_FALLBACK_ENABLED = booleanPreferencesKey("gaze_fallback_enabled")
+        val GAZE_DWELL_MS = longPreferencesKey("gaze_dwell_ms")
         val TWO_HAND_RESIZE = booleanPreferencesKey("two_hand_resize_enabled")
 
         val CINEMA_SCREEN_SIZE = floatPreferencesKey("cinema_screen_size")
@@ -145,6 +148,12 @@ class SettingsRepository(private val context: Context) {
                 .coerceIn(0.22f, 0.52f),
             openPalmHoldMs = (prefs[Keys.OPEN_PALM_HOLD_MS] ?: NexVrSettings.DEFAULT.openPalmHoldMs)
                 .coerceIn(250L, 1200L),
+            openPalmMenuEnabled = prefs[Keys.OPEN_PALM_MENU_ENABLED]
+                ?: NexVrSettings.DEFAULT.openPalmMenuEnabled,
+            gazeFallbackEnabled = prefs[Keys.GAZE_FALLBACK_ENABLED]
+                ?: NexVrSettings.DEFAULT.gazeFallbackEnabled,
+            gazeDwellMs = (prefs[Keys.GAZE_DWELL_MS] ?: NexVrSettings.DEFAULT.gazeDwellMs)
+                .coerceIn(650L, 2500L),
             twoHandResizeEnabled = prefs[Keys.TWO_HAND_RESIZE] ?: NexVrSettings.DEFAULT.twoHandResizeEnabled,
             cinemaScreenSize = (prefs[Keys.CINEMA_SCREEN_SIZE] ?: NexVrSettings.DEFAULT.cinemaScreenSize)
                 .coerceIn(0.60f, 1.50f),
@@ -208,6 +217,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun setPointerSmoothing(value: Float) = update { it[Keys.POINTER_SMOOTHING] = value.coerceIn(0.15f, 0.85f) }
     suspend fun setPinchThreshold(value: Float) = update { it[Keys.PINCH_THRESHOLD] = value.coerceIn(0.22f, 0.52f) }
     suspend fun setOpenPalmHoldMs(value: Long) = update { it[Keys.OPEN_PALM_HOLD_MS] = value.coerceIn(250L, 1200L) }
+    suspend fun setOpenPalmMenuEnabled(enabled: Boolean) = update { it[Keys.OPEN_PALM_MENU_ENABLED] = enabled }
+    suspend fun setGazeFallbackEnabled(enabled: Boolean) = update { it[Keys.GAZE_FALLBACK_ENABLED] = enabled }
+    suspend fun setGazeDwellMs(value: Long) = update { it[Keys.GAZE_DWELL_MS] = value.coerceIn(650L, 2500L) }
     suspend fun setTwoHandResizeEnabled(enabled: Boolean) = update { it[Keys.TWO_HAND_RESIZE] = enabled }
 
     suspend fun setCinemaScreenSize(value: Float) = update { it[Keys.CINEMA_SCREEN_SIZE] = value.coerceIn(0.60f, 1.50f) }

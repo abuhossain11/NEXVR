@@ -6,17 +6,20 @@ import kotlin.math.hypot
 
 data class GestureConfig(
     val pointerSmoothing: Float = 0.42f,
-    val pinchEnterRatio: Float = 0.37f,
-    val pinchReleaseRatio: Float = 0.49f,
+    val pinchEnterRatio: Float = 0.36f,
+    val pinchReleaseRatio: Float = 0.48f,
     val openPalmHoldMs: Long = 450L,
-    val clickCooldownMs: Long = 220L,
+    val openPalmMenuEnabled: Boolean = true,
+    val clickCooldownMs: Long = 320L,
+    val minPinchConfirmFrames: Int = 1,
+    val gazeFallbackEnabled: Boolean = false,
+    val gazeDwellMs: Long = 1150L,
     val twoHandResizeEnabled: Boolean = true
 )
 
 /**
- * Pure-Kotlin gesture recognizer and pointer stabilizer operating on MediaPipe 21-landmark hands.
- * Implements EMA pointer smoothing, pre-pinch cursor damping, hysteresis pinch click/drag,
- * open-palm menu dwell, smart left/right hand priority, and two-hand pinch-to-resize.
+ * Pure-Kotlin gesture recognizer and pointer stabilizer operating on MediaPipe 21-landmark hands
+ * with automatic Gaze Reticle + Dwell/External-Click fallback when hands are absent or unavailable.
  */
 class GestureProcessor {
 
@@ -26,6 +29,7 @@ class GestureProcessor {
     private var activePointerSide: HandSide? = null
 
     private var pinchingActive = false
+    private var pinchCandidateFrames = 0
     private var lastPinchStartMs = 0L
     private var prevPinchX = 0.5f
     private var prevPinchY = 0.5f
@@ -38,18 +42,36 @@ class GestureProcessor {
     private var prevTwoHandMidY = 0.5f
     private var twoHandWasActive = false
 
+    // Gaze fallback dwell state (tracks head gaze stability when no hand is tracked)
+    private var gazeAnchorHeadYaw = 0f
+    private var gazeAnchorHeadPitch = 0f
+    private var gazeDwellStartMs = 0L
+    private var gazeCooldownUntilMs = 0L
+    private var externalClickPending = false
+
     fun reset() {
         hasPointer = false
         activePointerSide = null
         pinchingActive = false
+        pinchCandidateFrames = 0
         openPalmStartMs = 0L
         twoHandWasActive = false
+        gazeDwellStartMs = 0L
+        externalClickPending = false
+    }
+
+    /** Queues an intentional click from hardware button (Volume / Controller / Enter) in Gaze mode. */
+    fun requestExternalClick() {
+        externalClickPending = true
     }
 
     fun process(
         snapshot: HandTrackingSnapshot,
         timestampMs: Long,
-        config: GestureConfig
+        config: GestureConfig,
+        headYawDeg: Float = 0f,
+        headPitchDeg: Float = 0f,
+        hasGazeTarget: Boolean = false
     ): GestureState {
         val left = snapshot.leftHand
         val right = snapshot.rightHand
@@ -58,6 +80,7 @@ class GestureProcessor {
         if (config.twoHandResizeEnabled && left != null && right != null &&
             left.isPinching && right.isPinching
         ) {
+            gazeDwellStartMs = 0L
             val midX = (left.indexTip.x + right.indexTip.x) * 0.5f
             val midY = (left.indexTip.y + right.indexTip.y) * 0.5f
             val dist = hypot(
@@ -82,6 +105,7 @@ class GestureProcessor {
             prevTwoHandMidY = midY
             twoHandWasActive = true
             pinchingActive = false
+            pinchCandidateFrames = 0
             openPalmStartMs = 0L
 
             return GestureState(
@@ -101,15 +125,62 @@ class GestureProcessor {
             twoHandWasActive = false
         }
 
-        // Smart dominant-hand selection: prefer pinching hand, then actively pointing hand,
-        // keeping ownership sticky so an idle secondary hand never steals focus.
         val dominant: TrackedHand? = selectDominantHand(left, right)
 
+        // Gaze + Head-Tracking Fallback when no hand is detected or hand tracking is unavailable
         if (dominant == null) {
             val wasPinching = pinchingActive
             pinchingActive = false
+            pinchCandidateFrames = 0
             activePointerSide = null
             openPalmStartMs = 0L
+
+            if (config.gazeFallbackEnabled) {
+                val extClick = externalClickPending
+                externalClickPending = false
+
+                var dwellProgress = 0f
+                var dwellClicked = false
+                if (hasGazeTarget && timestampMs >= gazeCooldownUntilMs) {
+                    val headMoved = hypot(
+                        headYawDeg - gazeAnchorHeadYaw,
+                        headPitchDeg - gazeAnchorHeadPitch
+                    )
+                    if (gazeDwellStartMs == 0L || headMoved > 3.2f) {
+                        gazeDwellStartMs = timestampMs
+                        gazeAnchorHeadYaw = headYawDeg
+                        gazeAnchorHeadPitch = headPitchDeg
+                    } else {
+                        val elapsed = (timestampMs - gazeDwellStartMs).coerceAtLeast(0L)
+                        dwellProgress = (elapsed.toFloat() / config.gazeDwellMs.toFloat()).coerceIn(0f, 1f)
+                        if (elapsed >= config.gazeDwellMs) {
+                            dwellClicked = true
+                            gazeDwellStartMs = 0L
+                            gazeCooldownUntilMs = timestampMs + 1_300L
+                        }
+                    }
+                } else {
+                    gazeDwellStartMs = 0L
+                }
+
+                val clickNow = (extClick && (timestampMs - lastPinchStartMs) >= config.clickCooldownMs) || dwellClicked
+                if (clickNow) {
+                    lastPinchStartMs = timestampMs
+                }
+
+                return GestureState(
+                    pointerX = 0.5f,
+                    pointerY = 0.5f,
+                    pointerActive = true,
+                    activeGesture = HandGestureType.GAZE_RETICLE,
+                    isPinching = clickNow,
+                    pinchJustStarted = clickNow,
+                    pinchJustReleased = wasPinching || clickNow,
+                    gazeActive = true,
+                    gazeDwellProgress = dwellProgress
+                )
+            }
+
             return GestureState(
                 pointerX = smoothedX,
                 pointerY = smoothedY,
@@ -119,9 +190,14 @@ class GestureProcessor {
             )
         }
 
+        // Hand is present — reset gaze dwell state
+        gazeDwellStartMs = 0L
+        externalClickPending = false
+
         if (activePointerSide != dominant.side) {
             activePointerSide = dominant.side
             hasPointer = false
+            pinchCandidateFrames = 0
         }
 
         // Smooth pointer from index fingertip with pre-pinch stabilization
@@ -135,8 +211,6 @@ class GestureProcessor {
             val distMove = hypot(rawX - smoothedX, rawY - smoothedY)
             if (distMove > 0.0022f) {
                 var alpha = config.pointerSmoothing.coerceIn(0.15f, 0.85f)
-                // While thumb and index are closing for a click (before pinch lock engages),
-                // damp sudden fingertip downward pull so the cursor stays on target.
                 if (!pinchingActive && dominant.pinchRatio < config.pinchEnterRatio * 1.38f) {
                     alpha *= 0.28f
                 }
@@ -145,13 +219,22 @@ class GestureProcessor {
             }
         }
 
-        // Hysteresis pinch detection with accidental-click cooldown
+        // Hysteresis + multi-frame pinch confirmation + scale sanity check to prevent accidental clicks
         val wasPinching = pinchingActive
-        val nextPinching = if (!wasPinching) {
-            dominant.pinchRatio < config.pinchEnterRatio &&
+        val scaleValid = dominant.handScale >= 0.055f
+        val nextPinching: Boolean
+        if (!wasPinching) {
+            if (scaleValid && dominant.pinchRatio < config.pinchEnterRatio &&
                 (timestampMs - lastPinchStartMs) >= config.clickCooldownMs
+            ) {
+                pinchCandidateFrames++
+                nextPinching = pinchCandidateFrames >= config.minPinchConfirmFrames.coerceAtLeast(1)
+            } else {
+                pinchCandidateFrames = 0
+                nextPinching = false
+            }
         } else {
-            dominant.pinchRatio < config.pinchReleaseRatio
+            nextPinching = dominant.pinchRatio < config.pinchReleaseRatio
         }
 
         val pinchStarted = !wasPinching && nextPinching
@@ -160,6 +243,7 @@ class GestureProcessor {
             lastPinchStartMs = timestampMs
             prevPinchX = smoothedX
             prevPinchY = smoothedY
+            pinchCandidateFrames = 0
         }
 
         val dragDx: Float
@@ -175,10 +259,12 @@ class GestureProcessor {
         }
         pinchingActive = nextPinching
 
-        // Open-palm menu dwell gesture (only when not pinching)
+        // Open-palm menu toggle ONLY when explicitly enabled in settings (disabled by default!)
         var openPalmTriggered = false
         var openPalmProgress = 0f
-        if (!nextPinching && dominant.isOpenPalm && timestampMs >= openPalmCooldownUntilMs) {
+        if (config.openPalmMenuEnabled && !nextPinching && dominant.isOpenPalm &&
+            timestampMs >= openPalmCooldownUntilMs
+        ) {
             if (openPalmStartMs == 0L) {
                 openPalmStartMs = timestampMs
             }
@@ -187,7 +273,7 @@ class GestureProcessor {
             if (elapsed >= config.openPalmHoldMs) {
                 openPalmTriggered = true
                 openPalmStartMs = 0L
-                openPalmCooldownUntilMs = timestampMs + 1_100L
+                openPalmCooldownUntilMs = timestampMs + 1_400L
             }
         } else {
             openPalmStartMs = 0L
@@ -231,7 +317,7 @@ class GestureProcessor {
             side: HandSide,
             confidence: Float,
             landmarks: List<HandLandmarkPoint>,
-            pinchThreshold: Float = 0.37f
+            pinchThreshold: Float = 0.36f
         ): TrackedHand? {
             if (landmarks.size < 21) return null
             val wrist = landmarks[0]

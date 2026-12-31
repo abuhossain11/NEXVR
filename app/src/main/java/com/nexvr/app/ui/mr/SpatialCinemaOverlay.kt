@@ -116,9 +116,7 @@ fun CinemaEyeOverlay(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .clickable(enabled = !cinema.controlsVisible) { onShowControls() }
+        modifier = modifier.fillMaxSize()
     ) {
         // Buffering indicator only when actively loading
         if (playerState.isBuffering && cinema.videoItem != null && playerState.errorMessage == null) {
@@ -129,6 +127,7 @@ fun CinemaEyeOverlay(
         }
 
         // Viewing Mode: clean dark cinema with ZERO cursor dots or hand skeleton clutter!
+        // Note: do not intercept drag events on the root Box so VrGlSurfaceView receives 360°/180° touch pans & single-tap wakes.
         if (!cinema.controlsVisible) {
             if (cinema.videoItem == null) {
                 Surface(
@@ -140,7 +139,7 @@ fun CinemaEyeOverlay(
                         .clickable { onShowControls() }
                 ) {
                     Text(
-                        text = "Tap or hold Open Palm to open Cinema Controls",
+                        text = "Tap screen to open Cinema Controls",
                         color = NexTextPrimary,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)

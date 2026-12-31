@@ -1,5 +1,6 @@
 package com.nexvr.app.mr.spatial
 
+import android.os.SystemClock
 import com.nexvr.app.data.model.StereoMode
 import com.nexvr.app.data.model.VideoItem
 import com.nexvr.app.data.model.VrProjectionMode
@@ -16,35 +17,35 @@ enum class VirtualAppType(
     val defaultHeight: Float
 ) {
     // Work
-    NOTES("Notes", "Persistent spatial notepad", 0.56f, 0.54f),
-    CALCULATOR("Calculator", "Quick & scientific math", 0.44f, 0.58f),
-    SCRIPT("Script", "Auto-scrolling teleprompter", 0.56f, 0.54f),
-    KEYBOARD("Keyboard", "Spatial virtual keyboard", 0.64f, 0.42f),
-    CLOCK("Clock", "Time & stopwatch", 0.46f, 0.44f),
+    NOTES("Notes", "Persistent spatial notepad", 0.62f, 0.56f),
+    CALCULATOR("Calculator", "Quick & scientific math", 0.50f, 0.60f),
+    SCRIPT("Script", "Auto-scrolling teleprompter", 0.62f, 0.56f),
+    KEYBOARD("Keyboard", "Spatial virtual keyboard", 0.70f, 0.44f),
+    CLOCK("Clock", "Time & stopwatch", 0.52f, 0.46f),
 
     // Explore
-    GALLERY("Photo", "Device photo gallery", 0.58f, 0.56f),
-    MAGNIFIER("Magnifier", "Rear camera zoom loupe", 0.52f, 0.52f),
-    GAMES("Games", "Hand-tracked VR mini-games", 0.60f, 0.60f),
-    ROOM_DECOR("Places", "VR spaces & my room", 0.62f, 0.56f),
-    RECORD("Record", "Screen capture & tools", 0.50f, 0.44f),
-    MARVEL_HERO("Marvel 3D", "Interactive 3D hero showcase", 0.58f, 0.60f),
+    GALLERY("Photo", "Device photo gallery", 0.64f, 0.58f),
+    MAGNIFIER("Magnifier", "Rear camera zoom loupe", 0.58f, 0.54f),
+    GAMES("Games", "Hand-tracked VR mini-games", 0.66f, 0.62f),
+    ROOM_DECOR("Places", "VR spaces & my room", 0.68f, 0.58f),
+    RECORD("Record", "Screen capture & tools", 0.56f, 0.46f),
+    MARVEL_HERO("Marvel 3D", "Interactive 3D hero showcase", 0.64f, 0.62f),
 
     // Phone & System
-    CONTROLS("Controls", "Quick distance, audio & optics", 0.54f, 0.56f),
-    SETTINGS("Settings", "Full NEXVR calibration & settings", 0.62f, 0.64f),
-    TUTORIAL("Tutorial", "Hand gestures & VR setup guide", 0.58f, 0.56f),
-    ABOUT("About", "NEXVR info, API links & credits", 0.56f, 0.54f),
-    UPDATES("Updates", "In-app GitHub Releases updater", 0.58f, 0.58f),
+    CONTROLS("Controls", "Quick distance, audio & optics", 0.60f, 0.58f),
+    SETTINGS("Settings", "Full NEXVR calibration & settings", 0.68f, 0.64f),
+    TUTORIAL("Tutorial", "Hand gestures & VR setup guide", 0.64f, 0.58f),
+    ABOUT("About", "NEXVR info, API links & credits", 0.62f, 0.56f),
+    UPDATES("Updates", "In-app GitHub Releases updater", 0.64f, 0.60f),
 
     // Dock & Media
-    YOUTUBE("YouTube", "Web video experience", 0.64f, 0.60f),
-    BROWSER("Browser", "Embedded web browser", 0.64f, 0.60f),
-    MEDIA_PLAYER("Media", "Local 360° / 180° / 3D videos", 0.58f, 0.58f),
-    CLIPBOARD("Clipboard", "Clipboard manager", 0.52f, 0.50f),
-    TRANSLATE("Translate", "Web & offline quick translate", 0.58f, 0.56f),
-    FILE_MANAGER("Files", "Local storage browser", 0.56f, 0.56f),
-    APPLICATIONS("Apps", "Installed Android apps", 0.58f, 0.58f)
+    YOUTUBE("YouTube", "Web video experience", 0.70f, 0.62f),
+    BROWSER("Browser", "Embedded web browser", 0.70f, 0.62f),
+    MEDIA_PLAYER("Media", "Local 360° / 180° / 3D videos", 0.64f, 0.60f),
+    CLIPBOARD("Clipboard", "Clipboard manager", 0.58f, 0.52f),
+    TRANSLATE("Translate", "Web & offline quick translate", 0.64f, 0.58f),
+    FILE_MANAGER("Files", "Local storage browser", 0.62f, 0.58f),
+    APPLICATIONS("Apps", "Installed Android apps", 0.64f, 0.60f)
 }
 
 data class SpatialWindow(
@@ -55,7 +56,8 @@ data class SpatialWindow(
     val y: Float,
     val width: Float,
     val height: Float,
-    val zOrder: Int
+    val zOrder: Int,
+    val parentAppType: VirtualAppType? = null
 )
 
 data class CinemaSessionState(
@@ -83,8 +85,14 @@ class SpatialWindowManager {
     private var nextZOrder = 1
     private var draggingWindowId: String? = null
     private var resizingWindowId: String? = null
+    private var lastMenuToggleMs = 0L
+    private var lastOpenActionMs = 0L
 
     fun toggleDashboard() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastMenuToggleMs < 240L) return
+        lastMenuToggleMs = now
+
         _state.update { current ->
             if (current.cinema.active) {
                 current.copy(
@@ -146,11 +154,27 @@ class SpatialWindowManager {
         }
     }
 
-    fun openApp(appType: VirtualAppType) {
+    fun openApp(appType: VirtualAppType, fromParent: VirtualAppType? = null) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastOpenActionMs < 200L && _state.value.windows.any { it.appType == appType }) {
+            return
+        }
+        lastOpenActionMs = now
+
         _state.update { current ->
+            val resolvedParent = fromParent ?: if (!current.isDashboardVisible) {
+                current.windows.firstOrNull { it.id == current.activeWindowId }?.appType
+                    ?.takeIf { it != appType }
+            } else {
+                null
+            }
+
             val existing = current.windows.firstOrNull { it.appType == appType }
             if (existing != null) {
-                val bumped = existing.copy(zOrder = ++nextZOrder)
+                val bumped = existing.copy(
+                    zOrder = ++nextZOrder,
+                    parentAppType = resolvedParent ?: existing.parentAppType
+                )
                 val updated = current.windows.map { if (it.id == existing.id) bumped else it }
                 return@update current.copy(
                     windows = updated,
@@ -159,11 +183,11 @@ class SpatialWindowManager {
                 )
             }
 
-            val stagger = (current.windows.size % 4) * 0.03f
+            val stagger = (current.windows.size % 4) * 0.025f
             val w = appType.defaultWidth
             val h = appType.defaultHeight
-            val x = ((1f - w) * 0.5f + stagger - 0.02f).coerceIn(0.05f, 1f - w - 0.04f)
-            val y = ((1f - h) * 0.43f + stagger - 0.02f).coerceIn(0.11f, 0.80f - h)
+            val x = ((1f - w) * 0.5f + stagger - 0.015f).coerceIn(0.05f, 1f - w - 0.04f)
+            val y = ((1f - h) * 0.44f + stagger - 0.015f).coerceIn(0.11f, 0.80f - h)
 
             val newWindow = SpatialWindow(
                 id = "win_${appType.name.lowercase()}",
@@ -173,7 +197,8 @@ class SpatialWindowManager {
                 y = y,
                 width = w,
                 height = h,
-                zOrder = ++nextZOrder
+                zOrder = ++nextZOrder,
+                parentAppType = resolvedParent
             )
             current.copy(
                 windows = current.windows + newWindow,
@@ -181,6 +206,49 @@ class SpatialWindowManager {
                 isDashboardVisible = false
             )
         }
+    }
+
+    /**
+     * Navigates back from [windowId] to its parent window if opened from another window
+     * (e.g. Settings -> Tutorial -> Back to Settings), or opens the Main Menu cleanly.
+     */
+    fun navigateBack(windowId: String) {
+        val current = _state.value
+        val win = current.windows.firstOrNull { it.id == windowId }
+        val parent = win?.parentAppType
+        if (parent != null) {
+            closeWindow(windowId)
+            openApp(parent)
+        } else {
+            setDashboardVisible(true)
+        }
+    }
+
+    /**
+     * Handles Android system Back action inside the VR workspace.
+     * Returns true if consumed by workspace/cinema, false if the Activity may exit.
+     */
+    fun handleSystemBack(): Boolean {
+        val current = _state.value
+        if (current.cinema.active) {
+            exitCinemaMode()
+            return true
+        }
+        if (current.isDashboardVisible && current.windows.isNotEmpty()) {
+            setDashboardVisible(false)
+            return true
+        }
+        val activeId = current.activeWindowId
+        if (activeId != null) {
+            val win = current.windows.firstOrNull { it.id == activeId }
+            if (win?.parentAppType != null) {
+                navigateBack(activeId)
+            } else {
+                closeWindow(activeId)
+            }
+            return true
+        }
+        return false
     }
 
     fun focusWindow(windowId: String) {
@@ -244,9 +312,9 @@ class SpatialWindowManager {
     fun resetAllWindowPositions() {
         _state.update { current ->
             val reset = current.windows.mapIndexed { idx, w ->
-                val stagger = (idx % 4) * 0.03f
-                val x = ((1f - w.width) * 0.5f + stagger - 0.02f).coerceIn(0.05f, 1f - w.width - 0.04f)
-                val y = ((1f - w.height) * 0.43f + stagger - 0.02f).coerceIn(0.11f, 0.80f - w.height)
+                val stagger = (idx % 4) * 0.025f
+                val x = ((1f - w.width) * 0.5f + stagger - 0.015f).coerceIn(0.05f, 1f - w.width - 0.04f)
+                val y = ((1f - w.height) * 0.44f + stagger - 0.015f).coerceIn(0.11f, 0.80f - w.height)
                 w.copy(x = x, y = y)
             }
             current.copy(windows = reset)
@@ -268,6 +336,36 @@ class SpatialWindowManager {
         val sx = ((eyeX - shiftNormX - 0.5f) / s) + 0.5f
         val sy = ((eyeY - shiftNormY - 0.5f) / s) + 0.5f
         return sx to sy
+    }
+
+    /**
+     * Returns true when the given eye-space pointer (e.g. center Gaze Reticle) rests over
+     * any interactive UI region (top bar, main menu, dock, left +/- distance controls, or window).
+     */
+    fun hasInteractiveTargetAt(
+        eyeX: Float,
+        eyeY: Float,
+        uiScale: Float,
+        shiftNormX: Float = 0f,
+        shiftNormY: Float = 0f
+    ): Boolean {
+        val current = _state.value
+        if (current.cinema.active) {
+            return current.cinema.controlsVisible
+        }
+        val (px, py) = eyeToSpatialPlane(eyeX, eyeY, uiScale, shiftNormX, shiftNormY)
+        // Top status bar
+        if (py in 0.01f..0.11f && px in 0.06f..0.94f) return true
+        // Bottom application dock
+        if (py in 0.82f..0.98f && px in 0.08f..0.92f) return true
+        // Left distance +/- controls
+        if (px in 0.01f..0.11f && py in 0.36f..0.64f) return true
+        // Main menu panel
+        if (current.isDashboardVisible && px in 0.12f..0.88f && py in 0.14f..0.82f) return true
+        // Open windows + bottom controls
+        return current.windows.any { win ->
+            px in win.x..(win.x + win.width) && py in win.y..(win.y + win.height + 0.08f)
+        }
     }
 
     fun handleHandGesture(

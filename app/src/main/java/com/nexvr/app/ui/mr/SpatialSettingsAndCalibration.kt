@@ -87,6 +87,7 @@ fun SpatialBatashSettingsPanel(
     activeSensorLabel: String,
     permissions: PermissionSnapshot,
     onRecenter: () -> Unit,
+    onRequestCameraSettings: () -> Unit,
     onRequestMediaPermissions: () -> Unit,
     onRequestInstallPermission: () -> Unit,
     onResetWindowPositions: () -> Unit,
@@ -298,13 +299,23 @@ fun SpatialBatashSettingsPanel(
             }
         }
 
-        // Two-Hand Tracking & Camera Calibration
-        SettingsGroupHeader("Two-Hand Tracking & Camera", NexPurple)
+        // Two-Hand Tracking, Gaze Fallback & Camera Calibration
+        SettingsGroupHeader("Interaction, Gaze & Camera", NexPurple)
         SettingToggleRow("Hand Tracking", settings.handTrackingEnabled) { v -> onUpdate { it.setHandTracking(v) } }
+        SettingToggleRow("Gaze Reticle Fallback (No Hands)", settings.gazeFallbackEnabled) { v -> onUpdate { it.setGazeFallbackEnabled(v) } }
+        if (settings.gazeFallbackEnabled) {
+            SettingSliderRow(
+                label = "Gaze Dwell Click Time",
+                valueText = "${settings.gazeDwellMs} ms",
+                value = settings.gazeDwellMs.toFloat(),
+                range = 650f..2200f
+            ) { v -> onUpdate { it.setGazeDwellMs(v.toLong()) } }
+        }
         SettingToggleRow("Show Hand Landmarks", settings.showHandSkeleton) { v -> onUpdate { it.setShowHandSkeleton(v) } }
         SettingToggleRow("Pointer Dot Visible", settings.pointerVisible) { v -> onUpdate { it.setPointerVisible(v) } }
         SettingToggleRow("Mirror Hand X Axis", settings.mirrorHandX) { v -> onUpdate { it.setMirrorHandX(v) } }
         SettingToggleRow("Two-Hand Pinch Resize", settings.twoHandResizeEnabled) { v -> onUpdate { it.setTwoHandResize(v) } }
+        SettingToggleRow("Open-Palm Menu Toggle (Opt-in)", settings.openPalmMenuEnabled) { v -> onUpdate { it.setOpenPalmMenuEnabled(v) } }
         SettingSliderRow(
             label = "Pinch Sensitivity",
             valueText = String.format(Locale.US, "%.2f", settings.pinchThreshold),
@@ -337,7 +348,13 @@ fun SpatialBatashSettingsPanel(
 
         // Permission Status
         SettingsGroupHeader("Permission Status", NexPurple)
-        PermissionStatusRow("Rear Camera", permissions.cameraGranted, "Granted for passthrough & hand tracking") {}
+        PermissionStatusRow(
+            "Rear Camera",
+            permissions.cameraGranted,
+            if (permissions.cameraGranted) "Granted for passthrough & hand tracking" else "Tap to open App Permissions"
+        ) {
+            if (!permissions.cameraGranted) onRequestCameraSettings()
+        }
         PermissionStatusRow("Media & Photos", permissions.mediaGranted, if (permissions.mediaGranted) "Ready" else "Tap to grant") {
             if (!permissions.mediaGranted) onRequestMediaPermissions()
         }

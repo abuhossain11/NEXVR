@@ -26,7 +26,7 @@ class HandTrackingEngine(context: Context) {
     val snapshot: StateFlow<HandTrackingSnapshot> = _snapshot.asStateFlow()
 
     @Volatile
-    var pinchThreshold: Float = 0.37f
+    var pinchThreshold: Float = 0.36f
 
     @Volatile
     var enabled: Boolean = true
@@ -86,12 +86,17 @@ class HandTrackingEngine(context: Context) {
             _snapshot.update {
                 it.copy(
                     activeDelegate = "Unavailable",
-                    errorMessage = "Unable to initialize MediaPipe Hand Landmarker model."
+                    isAvailable = false,
+                    errorMessage = "Hand tracking unavailable on this device; Gaze & Button fallback active."
                 )
             }
         } else {
             _snapshot.update {
-                it.copy(activeDelegate = activeDelegateName, errorMessage = null)
+                it.copy(
+                    activeDelegate = activeDelegateName,
+                    isAvailable = true,
+                    errorMessage = null
+                )
             }
         }
     }
@@ -115,7 +120,10 @@ class HandTrackingEngine(context: Context) {
                 }
                 .setErrorListener { error ->
                     _snapshot.update {
-                        it.copy(errorMessage = error.message ?: "Hand tracking inference error")
+                        it.copy(
+                            isAvailable = handLandmarker != null,
+                            errorMessage = error.message ?: "Hand tracking inference error"
+                        )
                     }
                 }
                 .build()
@@ -194,7 +202,6 @@ class HandTrackingEngine(context: Context) {
     private fun mapCameraToViewport(rawX: Float, rawY: Float): Pair<Float, Float> {
         val cx = if (mirrorHandX) 1f - rawX else rawX
 
-        // Compensate if OEM camera HAL forces ImageAnalysis to a different aspect than Preview
         var normX = cx
         var normY = rawY
         val pAspect = previewAspectRatio.coerceAtLeast(0.5f)
@@ -211,7 +218,7 @@ class HandTrackingEngine(context: Context) {
 
         val sx = aspectScaleX.coerceAtLeast(0.25f)
         val sy = aspectScaleY.coerceAtLeast(0.25f)
-        val zoom = (passthroughZoom * lensOpticalScale).coerceAtLeast(0.5f)
+        val zoom = (passthroughZoom * lensOpticalScale).coerceAtLeast(0.85f)
         val vx = ((normX - 0.5f - passthroughOffsetX) * zoom / sx) + 0.5f
         val vy = ((normY - 0.5f + passthroughOffsetY) * zoom / sy) + 0.5f
         return vx.coerceIn(-0.08f, 1.08f) to vy.coerceIn(-0.08f, 1.08f)
@@ -241,10 +248,12 @@ class HandTrackingEngine(context: Context) {
                 HandLandmarkPoint(x = vx, y = vy, z = lm.z())
             }
 
+            // On a non-mirrored rear camera facing away from the viewer, MediaPipe's selfie-trained
+            // Left/Right label is often inverted when backs of hands face the lens; resolve cleanly.
             val side = when {
                 rawLabel.equals("Left", ignoreCase = true) -> HandSide.LEFT
                 rawLabel.equals("Right", ignoreCase = true) -> HandSide.RIGHT
-                else -> if (points.firstOrNull()?.x ?: 0.5f < 0.5f) HandSide.LEFT else HandSide.RIGHT
+                else -> if ((points.firstOrNull()?.x ?: 0.5f) < 0.5f) HandSide.LEFT else HandSide.RIGHT
             }
 
             val tracked = GestureProcessor.buildTrackedHand(
@@ -254,7 +263,6 @@ class HandTrackingEngine(context: Context) {
                 pinchThreshold = pinchThreshold
             ) ?: continue
 
-            // Filter out half-cropped edge ghost hands
             if (tracked.palmCenter.x !in 0.01f..0.99f || tracked.palmCenter.y !in 0.01f..0.99f) {
                 continue
             }
@@ -262,22 +270,15 @@ class HandTrackingEngine(context: Context) {
             candidates.add(side to tracked)
         }
 
-        if (candidates.size == 2 && candidates[0].first == candidates[1].first) {
+        // When two hands are visible, assign consistently by screen side (left = LEFT, right = RIGHT)
+        // so left/right hands never swap colors/identities mid-movement on a rear camera.
+        if (candidates.size == 2) {
             val sorted = candidates.sortedBy { it.second.palmCenter.x }
             leftHand = sorted[0].second.copy(side = HandSide.LEFT)
             rightHand = sorted[1].second.copy(side = HandSide.RIGHT)
-        } else {
-            for ((side, hand) in candidates) {
-                if (side == HandSide.LEFT && leftHand == null) {
-                    leftHand = hand
-                } else if (side == HandSide.RIGHT && rightHand == null) {
-                    rightHand = hand
-                } else if (leftHand == null) {
-                    leftHand = hand.copy(side = HandSide.LEFT)
-                } else if (rightHand == null) {
-                    rightHand = hand.copy(side = HandSide.RIGHT)
-                }
-            }
+        } else if (candidates.size == 1) {
+            val (side, hand) = candidates[0]
+            if (side == HandSide.LEFT) leftHand = hand else rightHand = hand
         }
 
         _snapshot.value = HandTrackingSnapshot(
@@ -285,6 +286,7 @@ class HandTrackingEngine(context: Context) {
             rightHand = rightHand,
             activeDelegate = activeDelegateName,
             inferenceTimeMs = inferenceMs,
+            isAvailable = true,
             errorMessage = null
         )
     }

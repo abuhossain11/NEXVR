@@ -35,12 +35,14 @@ import com.nexvr.app.player.PlayerUiState
 import com.nexvr.app.update.NexVrUpdateManager
 import com.nexvr.app.update.UpdateUiState
 import com.nexvr.app.vr.sensor.HeadTracker
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -92,6 +94,8 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     @Volatile var currentHeadShiftNormX: Float = 0f
     @Volatile var currentHeadShiftNormY: Float = 0f
     @Volatile var currentConvergenceShiftNormX: Float = 0f
+    @Volatile var currentHeadYawDeg: Float = 0f
+    @Volatile var currentHeadPitchDeg: Float = 0f
 
     val cinemaPlayerController = NexVrPlayerController(
         context = application,
@@ -266,33 +270,73 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
 
         viewModelScope.launch {
             handTrackingEngine.snapshot.collect { snap ->
-                val cfg = uiState.value.settings
-                if (!cfg.handTrackingEnabled) {
-                    gestureStateFlow.value = GestureState()
-                    return@collect
-                }
-                val gestureCfg = GestureConfig(
-                    pointerSmoothing = cfg.pointerSmoothing,
-                    pinchEnterRatio = cfg.pinchThreshold,
-                    pinchReleaseRatio = (cfg.pinchThreshold + 0.12f).coerceAtMost(0.62f),
-                    openPalmHoldMs = cfg.openPalmHoldMs,
-                    twoHandResizeEnabled = cfg.twoHandResizeEnabled
-                )
-                val gesture = gestureProcessor.process(
-                    snapshot = snap,
-                    timestampMs = SystemClock.uptimeMillis(),
-                    config = gestureCfg
-                )
-                gestureStateFlow.value = gesture
-                val consumed = windowManager.handleHandGesture(
-                    gesture = gesture,
-                    uiScale = cfg.effectiveUiScale,
-                    shiftNormX = cfg.interfaceOffsetX + currentHeadShiftNormX + currentConvergenceShiftNormX,
-                    shiftNormY = cfg.interfaceOffsetY + currentHeadShiftNormY
-                )
-                pointerDispatcher.dispatchGesture(gesture, consumed)
+                processInteractionSnapshot(snap)
             }
         }
+
+        // Periodic tick so Gaze Reticle + Dwell/External Click works even when no hands or MediaPipe frames arrive
+        viewModelScope.launch {
+            while (isActive) {
+                delay(33L)
+                val snap = handTrackingEngine.snapshot.value
+                if (!uiState.value.settings.handTrackingEnabled || (snap.leftHand == null && snap.rightHand == null)) {
+                    processInteractionSnapshot(snap)
+                }
+            }
+        }
+    }
+
+    private fun processInteractionSnapshot(snap: HandTrackingSnapshot) {
+        val cfg = uiState.value.settings
+        val effectiveSnap = if (cfg.handTrackingEnabled) snap else snap.copy(leftHand = null, rightHand = null)
+        val hasHands = effectiveSnap.leftHand != null || effectiveSnap.rightHand != null
+
+        if (!hasHands && !cfg.gazeFallbackEnabled) {
+            gestureStateFlow.value = GestureState()
+            return
+        }
+
+        val shiftX = cfg.interfaceOffsetX + currentHeadShiftNormX + currentConvergenceShiftNormX
+        val shiftY = cfg.interfaceOffsetY + currentHeadShiftNormY
+        val hasGazeTarget = if (!hasHands && cfg.gazeFallbackEnabled) {
+            windowManager.hasInteractiveTargetAt(
+                eyeX = 0.5f,
+                eyeY = 0.5f,
+                uiScale = cfg.effectiveUiScale,
+                shiftNormX = shiftX,
+                shiftNormY = shiftY
+            )
+        } else {
+            false
+        }
+
+        val gestureCfg = GestureConfig(
+            pointerSmoothing = cfg.pointerSmoothing,
+            pinchEnterRatio = cfg.pinchThreshold,
+            pinchReleaseRatio = (cfg.pinchThreshold + 0.12f).coerceAtMost(0.62f),
+            openPalmHoldMs = cfg.openPalmHoldMs,
+            openPalmMenuEnabled = cfg.openPalmMenuEnabled,
+            minPinchConfirmFrames = 2,
+            gazeFallbackEnabled = cfg.gazeFallbackEnabled,
+            gazeDwellMs = cfg.gazeDwellMs,
+            twoHandResizeEnabled = cfg.twoHandResizeEnabled
+        )
+        val gesture = gestureProcessor.process(
+            snapshot = effectiveSnap,
+            timestampMs = SystemClock.uptimeMillis(),
+            config = gestureCfg,
+            headYawDeg = currentHeadYawDeg,
+            headPitchDeg = currentHeadPitchDeg,
+            hasGazeTarget = hasGazeTarget
+        )
+        gestureStateFlow.value = gesture
+        val consumed = windowManager.handleHandGesture(
+            gesture = gesture,
+            uiScale = cfg.effectiveUiScale,
+            shiftNormX = shiftX,
+            shiftNormY = shiftY
+        )
+        pointerDispatcher.dispatchGesture(gesture, consumed)
     }
 
     fun updatePassthroughProjection(info: PassthroughProjectionInfo) {
@@ -480,6 +524,9 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
             override fun setMirrorHandX(v: Boolean) { viewModelScope.launch { settingsRepo.setMirrorHandX(v) } }
             override fun setPointerSmoothing(v: Float) { viewModelScope.launch { settingsRepo.setPointerSmoothing(v) } }
             override fun setPinchThreshold(v: Float) { viewModelScope.launch { settingsRepo.setPinchThreshold(v) } }
+            override fun setOpenPalmMenuEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setOpenPalmMenuEnabled(v) } }
+            override fun setGazeFallbackEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setGazeFallbackEnabled(v) } }
+            override fun setGazeDwellMs(v: Long) { viewModelScope.launch { settingsRepo.setGazeDwellMs(v) } }
             override fun setTwoHandResize(v: Boolean) { viewModelScope.launch { settingsRepo.setTwoHandResizeEnabled(v) } }
             override fun setCinemaScreenSize(v: Float) { viewModelScope.launch { settingsRepo.setCinemaScreenSize(v) } }
             override fun setCinemaScreenDistance(v: Float) { viewModelScope.launch { settingsRepo.setCinemaScreenDistance(v) } }

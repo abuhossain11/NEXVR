@@ -7,9 +7,10 @@ import com.nexvr.app.mr.hand.GestureState
 import kotlin.math.hypot
 
 /**
- * Translates stabilized hand-pinch gestures into real Android MotionEvents dispatched onto the
- * primary eye ComposeView. Includes a pinch-down touch-slop deadzone (18px) so natural fingertip
- * movement during a pinch click does not accidentally cancel clicks or trigger unintended drags.
+ * Translates stabilized hand-pinch and gaze-dwell/click events into real Android MotionEvents
+ * dispatched onto the primary eye ComposeView.
+ * Supports instantaneous gaze/button clicks (pinchJustStarted && pinchJustReleased in one frame)
+ * as well as sustained hand-pinch click, hold, scroll, and drag.
  */
 class SpatialPointerDispatcher {
 
@@ -55,6 +56,19 @@ class SpatialPointerDispatcher {
                 isTouchDown = false
                 exceededSlop = false
             }
+            return
+        }
+
+        // Single-frame tap (e.g., gaze dwell or hardware button confirmation)
+        if (gesture.pinchJustStarted && gesture.pinchJustReleased) {
+            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, px, py, 0)
+            view.dispatchTouchEvent(down)
+            down.recycle()
+            val up = MotionEvent.obtain(now, now + 18L, MotionEvent.ACTION_UP, px, py, 0)
+            view.dispatchTouchEvent(up)
+            up.recycle()
+            isTouchDown = false
+            exceededSlop = false
             return
         }
 
@@ -115,6 +129,6 @@ class SpatialPointerDispatcher {
     }
 
     companion object {
-        private const val TOUCH_SLOP_PX = 18f
+        private const val TOUCH_SLOP_PX = 20f
     }
 }

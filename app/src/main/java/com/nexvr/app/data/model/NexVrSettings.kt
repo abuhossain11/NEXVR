@@ -31,7 +31,7 @@ data class NexVrSettings(
     val screenToLensMm: Float = 52.0f,
     val fovDegrees: Float = 92.0f,
     val barrelDistortionEnabled: Boolean = true,
-    val edgeStraightening: Float = 0.16f,
+    val edgeStraightening: Float = 0.14f,
     val screenCurveStrength: Float = 0.35f,
     val screenDistanceMeters: Float = 3.4f,
     val brightnessBoost: Float = 1.05f,
@@ -62,14 +62,17 @@ data class NexVrSettings(
     val interfaceOffsetY: Float = 0.0f,      // -0.15 .. +0.15
     val uiConvergenceOffset: Float = 0.012f,
     val headAnchorUiEnabled: Boolean = true,
-    // Hand Tracking, Pointer & Gestures
+    // Hand Tracking, Pointer, Gaze Fallback & Gestures
     val handTrackingEnabled: Boolean = true,
     val showHandSkeleton: Boolean = true,
     val pointerVisible: Boolean = true,
     val mirrorHandX: Boolean = false,
     val pointerSmoothing: Float = 0.42f,
-    val pinchThreshold: Float = 0.37f,
+    val pinchThreshold: Float = 0.36f,
     val openPalmHoldMs: Long = 450L,
+    val openPalmMenuEnabled: Boolean = false, // Disabled by default so menus never auto-open
+    val gazeFallbackEnabled: Boolean = true,  // Center gaze reticle + dwell/button click when no hand in view
+    val gazeDwellMs: Long = 1150L,
     val twoHandResizeEnabled: Boolean = true,
     // Cinema Mode Settings
     val cinemaScreenSize: Float = 1.0f,

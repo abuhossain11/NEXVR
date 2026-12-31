@@ -10,7 +10,8 @@ enum class HandGestureType {
     POINTING,
     PINCHING,
     OPEN_PALM,
-    TWO_HAND_RESIZE
+    TWO_HAND_RESIZE,
+    GAZE_RETICLE
 }
 
 data class HandLandmarkPoint(
@@ -41,7 +42,8 @@ data class HandTrackingSnapshot(
     val rightHand: TrackedHand? = null,
     val activeDelegate: String = "Initializing...",
     val inferenceTimeMs: Long = 0L,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val isAvailable: Boolean = true
 ) {
     val hands: List<TrackedHand>
         get() = listOfNotNull(leftHand, rightHand)
@@ -60,6 +62,8 @@ data class GestureState(
     val dragDeltaY: Float = 0f,
     val openPalmMenuTriggered: Boolean = false,
     val openPalmProgress: Float = 0f,
+    val gazeActive: Boolean = false,
+    val gazeDwellProgress: Float = 0f,
     val twoHandActive: Boolean = false,
     val twoHandScaleDelta: Float = 1.0f,
     val twoHandMidX: Float = 0.5f,

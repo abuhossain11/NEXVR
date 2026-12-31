@@ -28,6 +28,7 @@ fun HandSkeletonOverlay(
     gesture: GestureState,
     showSkeleton: Boolean,
     showPointer: Boolean,
+    stereoConvergencePx: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -36,21 +37,21 @@ fun HandSkeletonOverlay(
 
         if (showSkeleton) {
             snapshot.leftHand?.let { hand ->
-                drawTrackedHand(hand, NexCyan, w, h)
+                drawTrackedHand(hand, NexCyan, w, h, stereoConvergencePx)
             }
             snapshot.rightHand?.let { hand ->
-                drawTrackedHand(hand, NexPurple, w, h)
+                drawTrackedHand(hand, NexPurple, w, h, stereoConvergencePx)
             }
         }
 
-        // Open-palm menu dwell progress ring
+        // Open-palm menu dwell progress ring (only when opted in)
         if (gesture.openPalmProgress > 0.02f) {
             val activeHand = if (gesture.dominantSide == HandSide.LEFT) {
                 snapshot.leftHand
             } else {
                 snapshot.rightHand
             }
-            val cx = (activeHand?.palmCenter?.x ?: gesture.pointerX) * w
+            val cx = (activeHand?.palmCenter?.x ?: gesture.pointerX) * w + stereoConvergencePx
             val cy = (activeHand?.palmCenter?.y ?: gesture.pointerY) * h
             val radius = 32f
             drawArc(
@@ -66,8 +67,8 @@ fun HandSkeletonOverlay(
 
         // Two-hand resize bridge line
         if (showPointer && gesture.twoHandActive && snapshot.leftHand != null && snapshot.rightHand != null) {
-            val lPos = Offset(snapshot.leftHand.indexTip.x * w, snapshot.leftHand.indexTip.y * h)
-            val rPos = Offset(snapshot.rightHand.indexTip.x * w, snapshot.rightHand.indexTip.y * h)
+            val lPos = Offset(snapshot.leftHand.indexTip.x * w + stereoConvergencePx, snapshot.leftHand.indexTip.y * h)
+            val rPos = Offset(snapshot.rightHand.indexTip.x * w + stereoConvergencePx, snapshot.rightHand.indexTip.y * h)
             drawLine(
                 color = NexMagenta,
                 start = lPos,
@@ -79,17 +80,23 @@ fun HandSkeletonOverlay(
             drawCircle(color = NexMagenta, radius = 10f, center = rPos)
         }
 
-        // Crisp holographic ring cursor following stabilized fingertip
+        // Crisp pointer ring (either Hand-tracked fingertip OR Gaze fallback center reticle)
         if (showPointer && gesture.pointerActive) {
-            val px = gesture.pointerX * w
+            val px = gesture.pointerX * w + if (gesture.gazeActive) 0f else stereoConvergencePx
             val py = gesture.pointerY * h
-            val ringRadius = if (gesture.isPinching) 10f else 14f
+            val ringRadius = when {
+                gesture.isPinching -> 10f
+                gesture.gazeActive -> 16f
+                else -> 14f
+            }
             val accent = when (gesture.activeGesture) {
                 HandGestureType.PINCHING -> NexSuccess
                 HandGestureType.TWO_HAND_RESIZE -> NexMagenta
+                HandGestureType.GAZE_RETICLE -> Color(0xFF38BDF8)
                 else -> NexCyan
             }
-            // Outer dark halo for contrast
+
+            // Outer dark halo for high contrast on bright passthrough scenes
             drawCircle(
                 color = Color(0xAA05060A),
                 radius = ringRadius + 3f,
@@ -100,12 +107,24 @@ fun HandSkeletonOverlay(
                 color = NexTextPrimary,
                 radius = ringRadius,
                 center = Offset(px, py),
-                style = Stroke(width = 3.5f)
+                style = Stroke(width = if (gesture.gazeActive) 2.5f else 3.5f)
             )
-            // Colored inner dot
+            // Gaze dwell progress arc when using sensor/gaze fallback
+            if (gesture.gazeActive && gesture.gazeDwellProgress > 0.02f) {
+                drawArc(
+                    color = NexSuccess,
+                    startAngle = -90f,
+                    sweepAngle = 360f * gesture.gazeDwellProgress,
+                    useCenter = false,
+                    topLeft = Offset(px - (ringRadius + 5f), py - (ringRadius + 5f)),
+                    size = Size((ringRadius + 5f) * 2f, (ringRadius + 5f) * 2f),
+                    style = Stroke(width = 4.5f, cap = StrokeCap.Round)
+                )
+            }
+            // Colored center dot
             drawCircle(
                 color = accent,
-                radius = if (gesture.isPinching) 5.5f else 4f,
+                radius = if (gesture.isPinching) 5.5f else 3.8f,
                 center = Offset(px, py)
             )
         }
@@ -116,40 +135,38 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTrackedHand(
     hand: TrackedHand,
     accent: Color,
     w: Float,
-    h: Float
+    h: Float,
+    stereoShiftPx: Float
 ) {
     val pts = hand.landmarks
     if (pts.size < 21) return
 
-    // Translucent filled palm polygon so the user clearly sees their virtual palm
     val palmPath = Path().apply {
-        moveTo(pts[0].x * w, pts[0].y * h)
-        lineTo(pts[1].x * w, pts[1].y * h)
-        lineTo(pts[5].x * w, pts[5].y * h)
-        lineTo(pts[9].x * w, pts[9].y * h)
-        lineTo(pts[13].x * w, pts[13].y * h)
-        lineTo(pts[17].x * w, pts[17].y * h)
+        moveTo(pts[0].x * w + stereoShiftPx, pts[0].y * h)
+        lineTo(pts[1].x * w + stereoShiftPx, pts[1].y * h)
+        lineTo(pts[5].x * w + stereoShiftPx, pts[5].y * h)
+        lineTo(pts[9].x * w + stereoShiftPx, pts[9].y * h)
+        lineTo(pts[13].x * w + stereoShiftPx, pts[13].y * h)
+        lineTo(pts[17].x * w + stereoShiftPx, pts[17].y * h)
         close()
     }
     drawPath(palmPath, color = accent.copy(alpha = 0.16f))
 
-    // Draw bones
     HandConnections.BONES.forEach { (startIdx, endIdx) ->
         val a = pts[startIdx]
         val b = pts[endIdx]
         drawLine(
             color = accent.copy(alpha = 0.88f),
-            start = Offset(a.x * w, a.y * h),
-            end = Offset(b.x * w, b.y * h),
+            start = Offset(a.x * w + stereoShiftPx, a.y * h),
+            end = Offset(b.x * w + stereoShiftPx, b.y * h),
             strokeWidth = 3.2f,
             cap = StrokeCap.Round
         )
     }
 
-    // Draw articulated joints
     val tipIndices = setOf(4, 8, 12, 16, 20)
     pts.forEachIndexed { idx, lm ->
-        val center = Offset(lm.x * w, lm.y * h)
+        val center = Offset(lm.x * w + stereoShiftPx, lm.y * h)
         if (idx in tipIndices) {
             drawCircle(color = accent.copy(alpha = 0.35f), radius = 11f, center = center)
             drawCircle(color = NexTextPrimary, radius = 5.5f, center = center)
@@ -158,9 +175,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTrackedHand(
         }
     }
 
-    // Pinch feedback link between thumb tip (4) and index tip (8)
-    val thumb = Offset(hand.thumbTip.x * w, hand.thumbTip.y * h)
-    val index = Offset(hand.indexTip.x * w, hand.indexTip.y * h)
+    val thumb = Offset(hand.thumbTip.x * w + stereoShiftPx, hand.thumbTip.y * h)
+    val index = Offset(hand.indexTip.x * w + stereoShiftPx, hand.indexTip.y * h)
     val pinchColor = if (hand.isPinching) NexSuccess else accent.copy(alpha = 0.50f)
     drawLine(
         color = pinchColor,

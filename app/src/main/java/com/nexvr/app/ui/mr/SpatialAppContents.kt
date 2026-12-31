@@ -125,6 +125,7 @@ interface SpatialAppActions {
     fun onOpenFileEntry(entry: FileEntryItem)
     fun onRecenterHead()
     fun onResetWindowPositions()
+    fun onRequestAppPermissionsSettings()
     fun onSaveNoteText(text: String)
     fun onSaveScriptText(text: String)
     fun onSavePulseBest(score: Int)
@@ -170,6 +171,9 @@ interface SettingsMutator {
     fun setMirrorHandX(v: Boolean)
     fun setPointerSmoothing(v: Float)
     fun setPinchThreshold(v: Float)
+    fun setOpenPalmMenuEnabled(v: Boolean)
+    fun setGazeFallbackEnabled(v: Boolean)
+    fun setGazeDwellMs(v: Long)
     fun setTwoHandResize(v: Boolean)
     fun setCinemaScreenSize(v: Float)
     fun setCinemaScreenDistance(v: Float)
@@ -261,6 +265,7 @@ fun SpatialWindowContent(
             activeSensorLabel = data.activeSensorLabel,
             permissions = data.permissions,
             onRecenter = actions::onRecenterHead,
+            onRequestCameraSettings = actions::onRequestAppPermissionsSettings,
             onRequestMediaPermissions = actions::onRequestMediaPermissions,
             onRequestInstallPermission = actions::onRequestInstallPermission,
             onResetWindowPositions = actions::onResetWindowPositions,

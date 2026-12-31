@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -102,7 +103,6 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-// Dark translucent surfaces with subtle cyan/neon borders matching BatashVR + NEXVR aesthetics
 private val RefPanelBg = Color(0xDE161A24)
 private val RefPanelBorder = Color(0x6638BDF8)
 private val RefDockBg = Color(0xE2151923)
@@ -156,6 +156,28 @@ fun SpatialEyeViewport(
         val uiShiftX = convergenceShiftPx + userOffsetX + (if (cfg.headAnchorUiEnabled) headParallaxX else 0f)
         val uiShiftY = userOffsetY + (if (cfg.headAnchorUiEnabled) headParallaxY else 0f)
 
+        val (planePointerX, planePointerY) = remember(
+            gestureState.pointerX,
+            gestureState.pointerY,
+            effectiveScale,
+            uiShiftX,
+            uiShiftY,
+            boxWidthPx,
+            boxHeightPx
+        ) {
+            if (boxWidthPx > 0f && boxHeightPx > 0f) {
+                windowManager.eyeToSpatialPlane(
+                    gestureState.pointerX,
+                    gestureState.pointerY,
+                    effectiveScale,
+                    uiShiftX / boxWidthPx,
+                    uiShiftY / boxHeightPx
+                )
+            } else {
+                0.5f to 0.5f
+            }
+        }
+
         // Spatial UI plane scaled to comfortable VR viewing distance
         Box(
             modifier = Modifier
@@ -163,29 +185,34 @@ fun SpatialEyeViewport(
                 .offset { IntOffset(uiShiftX.roundToInt(), uiShiftY.roundToInt()) }
                 .scale(effectiveScale)
         ) {
-            // 1. Compact Floating Top Status Bar (NEXVR logo, clock, L/R eye, LH/RH hands, FPS/latency, Menu, VR Split)
+            // 1. Compact Floating Top Status Bar (scrollable if eye width is narrow)
             Surface(
                 color = RefPanelBg,
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, RefPanelBorder),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 6.dp)
+                    .padding(top = 6.dp, start = 6.dp, end = 6.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    NexVrLogoMark(size = 18.dp)
-                    NexVrWordmark(fontSizeSp = 11f)
-                    Text(clockText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = NexTextPrimary)
+                    NexVrLogoMark(size = 16.dp)
+                    NexVrWordmark(fontSizeSp = 10.5f)
+                    Text(clockText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = NexTextPrimary)
                     EyeIndicatorBadge(vrEnabled = cfg.vrModeEnabled, isMirrorEye = isMirrorEye)
                     HandDotBadge("LH", handSnapshot.leftHand != null, NexCyan)
                     HandDotBadge("RH", handSnapshot.rightHand != null, NexPurple)
+                    if (gestureState.gazeActive) {
+                        HandDotBadge("GAZE", true, Color(0xFF38BDF8))
+                    }
                     Text(
                         text = "${fps}fps • ${handSnapshot.inferenceTimeMs}ms",
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         color = NexTextSecondary
                     )
                     if (appData.updateState.isUpdateAvailable) {
@@ -211,11 +238,11 @@ fun SpatialEyeViewport(
                 }
             }
 
-            // 2. Floating Left + / - Distance Controls (matching menu.jpg left edge)
+            // 2. Floating Left + / - Distance Controls
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 10.dp),
+                    .padding(start = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
@@ -254,8 +281,8 @@ fun SpatialEyeViewport(
                 }
             }
 
-            // 3. Ambient Floating Clock Widget when Main Menu is collapsed (matching places.jpg)
-            if (!workspaceState.isDashboardVisible) {
+            // 3. Ambient Floating Clock Widget when Main Menu is collapsed & no windows cover it
+            if (!workspaceState.isDashboardVisible && workspaceState.windows.isEmpty()) {
                 Surface(
                     color = RefPanelBg,
                     shape = RoundedCornerShape(16.dp),
@@ -271,19 +298,24 @@ fun SpatialEyeViewport(
                 }
             }
 
-            // 4. Open Floating Windows (with places.jpg bottom X / < / white move bar controls)
+            // 4. Open Floating Windows (with [X] close, [<] back navigation, and [=====] drag pill)
             workspaceState.windows
                 .sortedBy { it.zOrder }
                 .forEach { win ->
+                    val hovered = gestureState.pointerActive &&
+                        planePointerX in win.x..(win.x + win.width) &&
+                        planePointerY in win.y..(win.y + win.height + 0.08f)
+
                     SpatialWindowFrame(
                         window = win,
                         isActive = win.id == workspaceState.activeWindowId,
+                        isHovered = hovered,
                         parentWidthPx = boxWidthPx,
                         parentHeightPx = boxHeightPx,
                         uiScale = effectiveScale,
                         onFocus = { windowManager.focusWindow(win.id) },
                         onClose = { windowManager.closeWindow(win.id) },
-                        onBackToMenu = { windowManager.setDashboardVisible(true) },
+                        onBack = { windowManager.navigateBack(win.id) },
                         onTouchDrag = { dx, dy -> windowManager.moveWindowBy(win.id, dx, dy) },
                         onTouchResize = { dw, dh -> windowManager.resizeWindowBy(win.id, dw, dh) }
                     ) {
@@ -303,16 +335,17 @@ fun SpatialEyeViewport(
                     }
                 }
 
-            // 5. Main Floating Menu (exact Work / Explore / Phone structure from menu.jpg)
+            // 5. Main Floating Menu (Work / Explore / Phone & System / Files & App)
             if (workspaceState.isDashboardVisible) {
                 MainFloatingMenuPanel(
                     strings = strings,
                     textSharpness = cfg.textSharpness,
+                    gazeMode = gestureState.gazeActive,
                     onOpenApp = { app -> windowManager.openApp(app) },
                     onExitApp = onExitApp,
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(top = 12.dp, bottom = 36.dp)
+                        .padding(top = 18.dp, bottom = 42.dp)
                 )
             }
 
@@ -329,13 +362,14 @@ fun SpatialEyeViewport(
             )
         }
 
-        // 7. Two-Hand Virtual Skeleton & Crisp Ring Cursor
-        if (cfg.handTrackingEnabled) {
+        // 7. Virtual Hands + Ring Cursor OR Center Gaze Fallback Reticle
+        if (cfg.handTrackingEnabled || cfg.gazeFallbackEnabled) {
             HandSkeletonOverlay(
                 snapshot = handSnapshot,
                 gesture = gestureState,
-                showSkeleton = cfg.showHandSkeleton,
+                showSkeleton = cfg.handTrackingEnabled && cfg.showHandSkeleton,
                 showPointer = cfg.pointerVisible,
+                stereoConvergencePx = convergenceShiftPx,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -353,17 +387,18 @@ private data class MenuIconDef(
 private fun MainFloatingMenuPanel(
     strings: NexStrings,
     textSharpness: Float,
+    gazeMode: Boolean,
     onOpenApp: (VirtualAppType) -> Unit,
     onExitApp: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val labelColor = if (textSharpness >= 1.05f) Color.White else Color(0xFFF1F5F9)
     Column(
-        modifier = modifier.fillMaxWidth(0.66f),
+        modifier = modifier.fillMaxWidth(0.76f),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        // Welcome Header Card (matches menu.jpg top card)
+        // Welcome Header Card
         Surface(
             color = RefPanelBg,
             shape = RoundedCornerShape(16.dp),
@@ -371,9 +406,9 @@ private fun MainFloatingMenuPanel(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = strings.welcomeTitle,
@@ -394,13 +429,17 @@ private fun MainFloatingMenuPanel(
                     )
                     Column {
                         Text(
-                            text = strings.lookThenPinch,
+                            text = if (gazeMode) "Gaze Mode Active" else strings.lookThenPinch,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = labelColor
                         )
                         Text(
-                            text = strings.lookThenPinchDesc,
+                            text = if (gazeMode) {
+                                "Look at a button to dwell-select, or press Volume Up / show hands."
+                            } else {
+                                strings.lookThenPinchDesc
+                            },
                             fontSize = 9.sp,
                             color = NexTextSecondary,
                             maxLines = 1,
@@ -411,7 +450,7 @@ private fun MainFloatingMenuPanel(
             }
         }
 
-        // Categorized Main Menu Card: Work / Explore / Phone & System
+        // Categorized Main Menu Card
         Surface(
             color = RefPanelBg,
             shape = RoundedCornerShape(18.dp),
@@ -516,13 +555,13 @@ private fun BottomApplicationDock(
         color = RefDockBg,
         shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, RefPanelBorder),
-        modifier = modifier.fillMaxWidth(0.76f)
+        modifier = modifier.fillMaxWidth(0.84f)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MenuIconButton(strings.youtube, Icons.Rounded.PlayArrow, Color(0xFFEF4444), Modifier.weight(1f)) {
@@ -571,20 +610,20 @@ private fun MenuIconButton(
         Surface(
             color = bgColor,
             shape = RoundedCornerShape(11.dp),
-            modifier = Modifier.size(36.dp)
+            modifier = Modifier.size(34.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
                     tint = Color.White,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
         Text(
             text = title,
-            fontSize = 9.sp,
+            fontSize = 8.5.sp,
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -596,12 +635,13 @@ private fun MenuIconButton(
 private fun SpatialWindowFrame(
     window: SpatialWindow,
     isActive: Boolean,
+    isHovered: Boolean,
     parentWidthPx: Float,
     parentHeightPx: Float,
     uiScale: Float,
     onFocus: () -> Unit,
     onClose: () -> Unit,
-    onBackToMenu: () -> Unit,
+    onBack: () -> Unit,
     onTouchDrag: (Float, Float) -> Unit,
     onTouchResize: (Float, Float) -> Unit,
     content: @Composable () -> Unit
@@ -621,8 +661,12 @@ private fun SpatialWindowFrame(
             color = RefPanelBg,
             shape = RoundedCornerShape(16.dp),
             border = BorderStroke(
-                width = if (isActive) 1.5.dp else 1.dp,
-                color = if (isActive) Color(0xFF00D4FF) else RefPanelBorder
+                width = if (isActive || isHovered) 1.5.dp else 1.dp,
+                color = when {
+                    isActive -> Color(0xFF00D4FF)
+                    isHovered -> Color(0xFF7DD3FC)
+                    else -> RefPanelBorder
+                }
             ),
             modifier = Modifier
                 .width(wDp)
@@ -695,7 +739,7 @@ private fun SpatialWindowFrame(
             }
         }
 
-        // Signature floating bottom window controls: [X] [<] [=====]
+        // Floating bottom window controls: [X] [<] [=====]
         Spacer(modifier = Modifier.height(5.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -723,10 +767,10 @@ private fun SpatialWindowFrame(
                 modifier = Modifier
                     .size(26.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onBackToMenu)
+                    .clickable(onClick = onBack)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Menu", tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(16.dp))
                 }
             }
 
@@ -813,7 +857,7 @@ private fun TopStatusChip(
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(12.dp))
-            Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = Color.White)
+            Text(label, fontSize = 9.5.sp, fontWeight = FontWeight.Medium, color = Color.White)
         }
     }
 }
