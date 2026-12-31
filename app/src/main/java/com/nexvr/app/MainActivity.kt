@@ -344,8 +344,9 @@ class MainActivity : ComponentActivity() {
                         }
                         override fun onLaunchAndroidApp(packageName: String) =
                             viewModel.launchInstalledApp(packageName)
-                        override fun onTogglePinApp(appId: String) =
+                        override fun onTogglePinApp(appId: String) {
                             viewModel.togglePinApp(appId)
+                        }
                         override fun onOpenWebAppUrl(title: String, url: String) =
                             viewModel.openWebAppUrl(title, url)
                         override fun onNavigateParentDirectory() = viewModel.navigateParentDirectory()
