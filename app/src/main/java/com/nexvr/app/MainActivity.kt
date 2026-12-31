@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjectionManager
@@ -80,6 +81,7 @@ import com.nexvr.app.data.model.RoomEnvironment
 import com.nexvr.app.data.model.VideoItem
 import com.nexvr.app.mr.camera.CameraPassthroughController
 import com.nexvr.app.mr.camera.MrPassthroughGlView
+import com.nexvr.app.mr.spatial.StereoscopicEyeMirrorView
 import com.nexvr.app.mr.spatial.VirtualAppType
 import com.nexvr.app.ui.components.NexVrLogoMark
 import com.nexvr.app.ui.components.NexVrWordmark
@@ -453,55 +455,42 @@ class MainActivity : ComponentActivity() {
                         AndroidView(factory = { cinemaView }, modifier = Modifier.fillMaxSize())
 
                         if (state.settings.vrModeEnabled) {
+                            var cinemaEyeHostView by remember { mutableStateOf<ComposeView?>(null) }
                             Row(modifier = Modifier.fillMaxSize()) {
                                 CinemaPrimaryEyeHost(
                                     viewModel = viewModel,
                                     onImportLocal = { importVideoLauncher.launch(arrayOf("video/*")) },
+                                    onHostViewReady = { cinemaEyeHostView = it },
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
                                 )
-                                BackHandler {
-                    if (!viewModel.windowManager.handleSystemBack()) {
-                        finish()
-                    }
-                }
 
-                Box(
+                                Box(
                                     modifier = Modifier
                                         .width(1.dp)
                                         .fillMaxHeight()
-                                        .background(Color(0x2200D4FF))
+                                        .background(Color.Black)
                                 )
-                                CinemaEyeOverlay(
-                                    cinema = state.workspace.cinema,
-                                    playerState = state.cinemaPlayerState,
-                                    settings = state.settings,
-                                    videos = state.videos,
-                                    handSnapshot = state.handSnapshot,
-                                    gestureState = state.gestureState,
-                                    onTogglePlayPause = { viewModel.cinemaPlayerController.togglePlayPause() },
-                                    onSeekTo = { viewModel.cinemaPlayerController.seekTo(it) },
-                                    onSeekBy = { viewModel.cinemaPlayerController.seekBy(it) },
-                                    onVolumeChange = { vol ->
-                                        viewModel.cinemaPlayerController.setVolume(vol)
-                                        viewModel.updateSettings { it.setAudioVolume(vol) }
-                                    },
-                                    onSelectVideo = { viewModel.playVideoInCinema(it) },
-                                    onImportLocalVideo = { importVideoLauncher.launch(arrayOf("video/*")) },
-                                    onPlayOnlineUrl = { viewModel.playOnlineUrlInCinema(it) },
-                                    onSetProjection = { viewModel.windowManager.setCinemaProjection(it) },
-                                    onSetStereo = { viewModel.windowManager.setCinemaStereo(it) },
-                                    onSetScreenSize = { s -> viewModel.updateSettings { it.setCinemaScreenSize(s) } },
-                                    onSetScreenDistance = { d -> viewModel.updateSettings { it.setCinemaScreenDistance(d) } },
-                                    onRecenterHead = { viewModel.headTracker.recenter() },
-                                    onHideControls = { viewModel.windowManager.setCinemaControlsVisible(false) },
-                                    onShowControls = { viewModel.windowManager.setCinemaControlsVisible(true) },
-                                    onExitCinema = { viewModel.exitCinemaMode() },
+
+                                Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                )
+                                ) {
+                                    cinemaEyeHostView?.let { host ->
+                                        AndroidView(
+                                            factory = { ctx ->
+                                                StereoscopicEyeMirrorView(ctx, host, 0f)
+                                            },
+                                            update = { mirror ->
+                                                mirror.sourceView = host
+                                                mirror.horizontalShiftPx = 0f
+                                            },
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
                             }
                         } else {
                             CinemaPrimaryEyeHost(
@@ -545,6 +534,8 @@ class MainActivity : ComponentActivity() {
                         AndroidView(factory = { passthroughView }, modifier = Modifier.fillMaxSize())
 
                         if (state.settings.vrModeEnabled) {
+                            var primaryEyeHostView by remember { mutableStateOf<ComposeView?>(null) }
+                            val primaryConvPx = with(density) { (state.settings.stereoHorizontalNorm * 260f).dp.toPx() }
                             Row(modifier = Modifier.fillMaxSize()) {
                                 PrimaryEyeComposeHost(
                                     viewModel = viewModel,
@@ -553,45 +544,37 @@ class MainActivity : ComponentActivity() {
                                     fps = fps,
                                     headParallaxX = headParallaxX,
                                     headParallaxY = headParallaxY,
+                                    onHostViewReady = { primaryEyeHostView = it },
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
                                 )
 
-                                BackHandler {
-                    if (!viewModel.windowManager.handleSystemBack()) {
-                        finish()
-                    }
-                }
-
-                Box(
+                                Box(
                                     modifier = Modifier
                                         .width(1.dp)
                                         .fillMaxHeight()
-                                        .background(NexCyan.copy(alpha = 0.25f))
+                                        .background(Color.Black)
                                 )
 
-                                SpatialEyeViewport(
-                                    isMirrorEye = true,
-                                    workspaceState = state.workspace,
-                                    windowManager = viewModel.windowManager,
-                                    handSnapshot = state.handSnapshot,
-                                    gestureState = state.gestureState,
-                                    appData = state.toAppData(),
-                                    browserSession = viewModel.browserSession,
-                                    youtubeSession = viewModel.youtubeSession,
-                                    translateSession = viewModel.translateSession,
-                                    videoThumbCache = viewModel.videoThumbCache,
-                                    galleryScanner = viewModel.galleryScanner,
-                                    actions = appActions,
-                                    onExitApp = { finish() },
-                                    fps = fps,
-                                    headParallaxX = headParallaxX,
-                                    headParallaxY = headParallaxY,
+                                Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                )
+                                ) {
+                                    primaryEyeHostView?.let { host ->
+                                        AndroidView(
+                                            factory = { ctx ->
+                                                StereoscopicEyeMirrorView(ctx, host, -2f * primaryConvPx)
+                                            },
+                                            update = { mirror ->
+                                                mirror.sourceView = host
+                                                mirror.horizontalShiftPx = -2f * primaryConvPx
+                                            },
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
                             }
                         } else {
                             PrimaryEyeComposeHost(
@@ -631,6 +614,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val rot = currentDisplayRotation()
+        viewModel.headTracker.displayRotation = rot
+        passthroughGlView?.renderer?.displayRotation = rot
+        cameraController?.updateDisplayRotation(rot)
     }
 
     override fun onResume() {
@@ -706,6 +697,7 @@ private fun PrimaryEyeComposeHost(
     fps: Int,
     headParallaxX: Float,
     headParallaxY: Float,
+    onHostViewReady: (ComposeView) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -716,6 +708,7 @@ private fun PrimaryEyeComposeHost(
     }
 
     DisposableEffect(composeHost) {
+        onHostViewReady(composeHost)
         viewModel.pointerDispatcher.attachView(composeHost)
         onDispose { viewModel.pointerDispatcher.attachView(null) }
     }
@@ -756,6 +749,7 @@ private fun PrimaryEyeComposeHost(
 private fun CinemaPrimaryEyeHost(
     viewModel: MixedRealityViewModel,
     onImportLocal: () -> Unit,
+    onHostViewReady: (ComposeView) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -766,6 +760,7 @@ private fun CinemaPrimaryEyeHost(
     }
 
     DisposableEffect(composeHost) {
+        onHostViewReady(composeHost)
         viewModel.pointerDispatcher.attachView(composeHost)
         onDispose { viewModel.pointerDispatcher.attachView(null) }
     }

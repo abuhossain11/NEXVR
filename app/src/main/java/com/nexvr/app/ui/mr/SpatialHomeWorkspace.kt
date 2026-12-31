@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -85,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.nexvr.app.data.media.MediaGalleryScanner
 import com.nexvr.app.data.media.VideoThumbnailCache
 import com.nexvr.app.i18n.NexLocalization
@@ -203,6 +205,7 @@ fun SpatialEyeViewport(
                 border = BorderStroke(1.dp, RefPanelBorder),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .zIndex(10f)
                     .padding(top = 6.dp, start = 6.dp, end = 6.dp)
             ) {
                 Row(
@@ -267,6 +270,7 @@ fun SpatialEyeViewport(
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
+                    .zIndex(10f)
                     .padding(start = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -394,8 +398,16 @@ fun SpatialEyeViewport(
                     }
                 }
 
-            // 5. Main Floating Menu (3D Grid Launcher)
+            // 5. Main Floating Menu (3D Grid Launcher) with click-absorbing scrim
             if (workspaceState.isDashboardVisible) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {}
+                )
                 MainFloatingMenuPanel(
                     strings = strings,
                     panelBg = if (cfg.liquidGlassEnabled) RefLiquidGlassBg else RefPanelBg,
@@ -1017,12 +1029,8 @@ private fun WindowRailButton(
 
 @Composable
 private fun EyeIndicatorBadge(vrEnabled: Boolean, isMirrorEye: Boolean) {
-    val label = when {
-        !vrEnabled -> "MONO"
-        isMirrorEye -> "R EYE"
-        else -> "L EYE"
-    }
-    val accent = if (!vrEnabled) NexTextSecondary else if (isMirrorEye) NexPurple else NexCyan
+    val label = if (vrEnabled) "VR STEREO" else "MONO"
+    val accent = if (vrEnabled) NexCyan else NexTextSecondary
     Surface(
         color = accent.copy(alpha = 0.20f),
         shape = RoundedCornerShape(6.dp),

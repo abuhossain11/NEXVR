@@ -64,6 +64,7 @@ data class NexVrSettings(
     val passthroughBrightness: Float = 1.0f,
     val passthroughDimming: Float = 0.10f,
     val flashlightEnabled: Boolean = false,
+    val cameraFlip180: Boolean = false,
     // Virtual Window Distance, Curve, Scale & Dock Positioning
     val windowDistanceMeters: Float = 2.05f, // 1.2m (closer) .. 3.2m (farther)
     val windowScale: Float = 0.90f,          // 0.65x .. 1.15x
@@ -84,7 +85,8 @@ data class NexVrSettings(
     val pinchThreshold: Float = 0.36f,
     val openPalmHoldMs: Long = 450L,
     val openPalmMenuEnabled: Boolean = false, // Disabled by default so menus never auto-open
-    val gazeFallbackEnabled: Boolean = true,  // Center gaze reticle + dwell/button click when no hand in view
+    val gazeFallbackEnabled: Boolean = true,  // Show center gaze reticle when no hand is in view
+    val gazeAutoDwellClickEnabled: Boolean = false, // Disabled by default to prevent accidental timer clicks
     val gazeDwellMs: Long = 1150L,
     val volumeButtonClickEnabled: Boolean = true,
     val twoHandResizeEnabled: Boolean = true,

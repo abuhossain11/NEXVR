@@ -324,6 +324,8 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
             openPalmMenuEnabled = cfg.openPalmMenuEnabled,
             minPinchConfirmFrames = 2,
             gazeFallbackEnabled = cfg.gazeFallbackEnabled,
+            gazeAutoDwellClickEnabled = cfg.gazeAutoDwellClickEnabled,
+            requireOpenBeforePinch = true,
             gazeDwellMs = cfg.gazeDwellMs,
             twoHandResizeEnabled = cfg.twoHandResizeEnabled
         )
@@ -589,7 +591,9 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
             override fun setPinchThreshold(v: Float) { viewModelScope.launch { settingsRepo.setPinchThreshold(v) } }
             override fun setOpenPalmMenuEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setOpenPalmMenuEnabled(v) } }
             override fun setGazeFallbackEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setGazeFallbackEnabled(v) } }
+            override fun setGazeAutoDwellClickEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setGazeAutoDwellClickEnabled(v) } }
             override fun setGazeDwellMs(v: Long) { viewModelScope.launch { settingsRepo.setGazeDwellMs(v) } }
+            override fun setCameraFlip180(v: Boolean) { viewModelScope.launch { settingsRepo.setCameraFlip180(v) } }
             override fun setVolumeButtonClick(v: Boolean) { viewModelScope.launch { settingsRepo.setVolumeButtonClickEnabled(v) } }
             override fun setTwoHandResize(v: Boolean) { viewModelScope.launch { settingsRepo.setTwoHandResizeEnabled(v) } }
             override fun setCinemaScreenSize(v: Float) { viewModelScope.launch { settingsRepo.setCinemaScreenSize(v) } }

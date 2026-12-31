@@ -376,7 +376,8 @@ class CameraPassthroughRenderer(
             texMatrix = texMatrix,
             displayRotation = displayRotation,
             hasCameraTransform = hasCameraTransform,
-            cameraRotationDegrees = cameraRotationDegrees
+            cameraRotationDegrees = cameraRotationDegrees,
+            cameraFlip180 = cfg.cameraFlip180
         )
 
         GLES30.glUseProgram(program)
@@ -567,7 +568,8 @@ class CameraPassthroughRenderer(
             texMatrix: FloatArray,
             displayRotation: Int,
             hasCameraTransform: Boolean,
-            cameraRotationDegrees: Int
+            cameraRotationDegrees: Int,
+            cameraFlip180: Boolean = false
         ): Pair<Float, Float> {
             val angleDeg = if (hasCameraTransform) {
                 // SurfaceTexture.getTransformMatrix converts from ROTATION_0 UVs to camera buffer;
@@ -581,7 +583,7 @@ class CameraPassthroughRenderer(
             } else {
                 // Software / un-transformed buffer: rotate upright by CameraX TransformationInfo degrees
                 cameraRotationDegrees.toFloat()
-            }
+            } + if (cameraFlip180) 180f else 0f
 
             val rad = angleDeg * (PI.toFloat() / 180f)
             val c = cos(rad)

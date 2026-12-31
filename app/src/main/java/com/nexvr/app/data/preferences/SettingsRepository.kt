@@ -57,6 +57,7 @@ class SettingsRepository(private val context: Context) {
         val PASSTHROUGH_BRIGHTNESS = floatPreferencesKey("passthrough_brightness")
         val PASSTHROUGH_DIMMING = floatPreferencesKey("passthrough_dimming")
         val FLASHLIGHT_ENABLED = booleanPreferencesKey("flashlight_enabled")
+        val CAMERA_FLIP_180 = booleanPreferencesKey("camera_flip_180")
 
         val WINDOW_DISTANCE = floatPreferencesKey("window_distance_meters")
         val WINDOW_SCALE = floatPreferencesKey("window_scale")
@@ -78,6 +79,7 @@ class SettingsRepository(private val context: Context) {
         val OPEN_PALM_HOLD_MS = longPreferencesKey("open_palm_hold_ms")
         val OPEN_PALM_MENU_ENABLED = booleanPreferencesKey("open_palm_menu_enabled")
         val GAZE_FALLBACK_ENABLED = booleanPreferencesKey("gaze_fallback_enabled")
+        val GAZE_AUTO_DWELL_CLICK = booleanPreferencesKey("gaze_auto_dwell_click_enabled")
         val GAZE_DWELL_MS = longPreferencesKey("gaze_dwell_ms")
         val VOLUME_BUTTON_CLICK = booleanPreferencesKey("volume_button_click_enabled")
         val TWO_HAND_RESIZE = booleanPreferencesKey("two_hand_resize_enabled")
@@ -151,6 +153,7 @@ class SettingsRepository(private val context: Context) {
             passthroughDimming = (prefs[Keys.PASSTHROUGH_DIMMING]
                 ?: NexVrSettings.DEFAULT.passthroughDimming).coerceIn(0.0f, 0.85f),
             flashlightEnabled = prefs[Keys.FLASHLIGHT_ENABLED] ?: NexVrSettings.DEFAULT.flashlightEnabled,
+            cameraFlip180 = prefs[Keys.CAMERA_FLIP_180] ?: NexVrSettings.DEFAULT.cameraFlip180,
             windowDistanceMeters = (prefs[Keys.WINDOW_DISTANCE] ?: NexVrSettings.DEFAULT.windowDistanceMeters)
                 .coerceIn(1.2f, 3.2f),
             windowScale = (prefs[Keys.WINDOW_SCALE] ?: NexVrSettings.DEFAULT.windowScale)
@@ -183,6 +186,8 @@ class SettingsRepository(private val context: Context) {
                 ?: NexVrSettings.DEFAULT.openPalmMenuEnabled,
             gazeFallbackEnabled = prefs[Keys.GAZE_FALLBACK_ENABLED]
                 ?: NexVrSettings.DEFAULT.gazeFallbackEnabled,
+            gazeAutoDwellClickEnabled = prefs[Keys.GAZE_AUTO_DWELL_CLICK]
+                ?: NexVrSettings.DEFAULT.gazeAutoDwellClickEnabled,
             gazeDwellMs = (prefs[Keys.GAZE_DWELL_MS] ?: NexVrSettings.DEFAULT.gazeDwellMs)
                 .coerceIn(650L, 2500L),
             volumeButtonClickEnabled = prefs[Keys.VOLUME_BUTTON_CLICK]
@@ -248,6 +253,7 @@ class SettingsRepository(private val context: Context) {
         }
     }
     suspend fun setFlashlightEnabled(enabled: Boolean) = update { it[Keys.FLASHLIGHT_ENABLED] = enabled }
+    suspend fun setCameraFlip180(enabled: Boolean) = update { it[Keys.CAMERA_FLIP_180] = enabled }
     suspend fun setPassthroughZoom(value: Float) = update { it[Keys.PASSTHROUGH_ZOOM] = value.coerceIn(0.75f, 1.6f) }
     suspend fun setPassthroughOffsetX(value: Float) = update { it[Keys.PASSTHROUGH_OFFSET_X] = value.coerceIn(-0.25f, 0.25f) }
     suspend fun setPassthroughOffsetY(value: Float) = update { it[Keys.PASSTHROUGH_OFFSET_Y] = value.coerceIn(-0.25f, 0.25f) }
@@ -276,6 +282,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setOpenPalmHoldMs(value: Long) = update { it[Keys.OPEN_PALM_HOLD_MS] = value.coerceIn(250L, 1200L) }
     suspend fun setOpenPalmMenuEnabled(enabled: Boolean) = update { it[Keys.OPEN_PALM_MENU_ENABLED] = enabled }
     suspend fun setGazeFallbackEnabled(enabled: Boolean) = update { it[Keys.GAZE_FALLBACK_ENABLED] = enabled }
+    suspend fun setGazeAutoDwellClickEnabled(enabled: Boolean) = update { it[Keys.GAZE_AUTO_DWELL_CLICK] = enabled }
     suspend fun setGazeDwellMs(value: Long) = update { it[Keys.GAZE_DWELL_MS] = value.coerceIn(650L, 2500L) }
     suspend fun setVolumeButtonClickEnabled(enabled: Boolean) = update { it[Keys.VOLUME_BUTTON_CLICK] = enabled }
     suspend fun setTwoHandResizeEnabled(enabled: Boolean) = update { it[Keys.TWO_HAND_RESIZE] = enabled }

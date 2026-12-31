@@ -64,10 +64,12 @@ class UpdateAndSettingsTest {
         assertEquals(0.0f, defaults.stereoHorizontalNorm, 1e-5f)
         assertFalse(defaults.startInScene)
         assertFalse(defaults.flashlightEnabled)
+        assertFalse(defaults.cameraFlip180)
+        assertFalse(defaults.gazeAutoDwellClickEnabled)
         assertTrue(defaults.volumeButtonClickEnabled)
         assertEquals(6, com.nexvr.app.data.model.RoomEnvironment.VIRTUAL_SCENES.size)
-        assertEquals("Mahi", ApiConfig.DEVELOPER_NAME)
-        assertEquals("01410160777", ApiConfig.SUPPORT_NUMBER)
+        assertEquals("Abu Hossain Mahi", ApiConfig.DEVELOPER_NAME)
+        assertEquals("Antigravity, ChatGPT", ApiConfig.AI_ASSISTANCE)
 
         AppLanguage.entries.forEach { lang ->
             val s = NexLocalization.forLanguage(lang)

@@ -3,8 +3,12 @@ package com.nexvr.app
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -38,6 +42,17 @@ class VrPlayerActivity : ComponentActivity() {
     private lateinit var headTracker: HeadTracker
     private lateinit var playerController: NexVrPlayerController
     private var glSurfaceView: VrGlSurfaceView? = null
+    private var displayManager: DisplayManager? = null
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (::headTracker.isInitialized) {
+                headTracker.displayRotation = currentDisplayRotation()
+            }
+        }
+    }
 
     private var currentVideoItem: VideoItem? = null
     private var activeProjection: VrProjectionMode = VrProjectionMode.CINEMA_CURVED
@@ -61,6 +76,9 @@ class VrPlayerActivity : ComponentActivity() {
 
         headTracker = HeadTracker(this).also {
             it.displayRotation = currentDisplayRotation()
+        }
+        displayManager = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.also { dm ->
+            dm.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
         }
         playerController = NexVrPlayerController(
             context = this,
@@ -182,6 +200,13 @@ class VrPlayerActivity : ComponentActivity() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::headTracker.isInitialized) {
+            headTracker.displayRotation = currentDisplayRotation()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         enterImmersiveMode()
@@ -208,6 +233,7 @@ class VrPlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        displayManager?.unregisterDisplayListener(displayListener)
         glSurfaceView?.releaseRenderer()
         playerController.release()
     }

@@ -29,11 +29,12 @@
 - **Spatial Launcher & Phone Apps Drawer:** Floating 3D grid launcher plus searchable **Phone Apps** drawer with **Pinned**, **Recent**, and **Apps from the web** tabs, per-app pin button, and close button.
 
 ### 2. Hand Tracking, Reticle & Tabbed Settings
-- **3D Virtual Hand & Reticle:** Translucent volumetric 3D hand cursor with fingertip orbs, pinch click/drag/hold, and central circular gaze reticle with volume-button click fallback.
+- **3D Hand Tracking & Fallback Interaction:** Real-time camera-based two-hand MediaPipe Hand Landmarker tracking (index tip `#8` cursor + thumb `#4`/index `#8` pinch click with anti-accidental open-hand guard), paired with a central Gaze Reticle and intentional **Volume Up / DPAD / Game Controller A** click fallback (auto dwell timer disabled by default to prevent unintended menu activations).
+- **Synchronized Stereoscopic Mirror Display:** Both Left and Right eye viewports render from a single unified spatial Compose UI tree with hardware stereo horizontal convergence and lens distortion alignment so menus, tabs, games, and windows stay 100% synchronized without double vision or split-screen divergence.
 - **Settings Tabs:**
   - **Screen and look:** *Screen light*, *Text sharpness*, *Soften the screen's pixels*, **Liquid glass** toggle, *Start in a scene*, Window Distance & Curve, Headset / Mono mode.
-  - **Hand and click:** *Point with hand*, *Flashlight on* (real CameraX torch), *Click by looking*, *Click with volume button*, *Open palm shows menu*, *Show real hand*.
-  - **Mouse and controller**, **Lens** (IPD, screen-to-lens, edge straightening, 2-mark alignment wizard), **Battery and voice**, and **Language** (`English`, `Banglish`, `বাংলা`, `Español`, `हिन्दी`, `العربية`).
+  - **Hand and click:** *Point with hand*, *Flashlight on* (real CameraX torch), *Gaze reticle visible*, *Auto dwell click when looking*, *Click with volume button*, *Open palm shows menu*, *Show real hand*.
+  - **Mouse and controller**, **Lens** (IPD, convergence offset, screen-to-lens, edge straightening, 180° camera mount flip, 2-mark alignment wizard), **Battery and voice**, and **Language** (`English`, `Banglish`, `বাংলা`, `Español`, `हिन्दी`, `العربية`).
 
 ### 3. Curved Multi-Window System & Virtual Keyboard
 - **Side-by-Side Curved Windows:** Open multiple apps (such as YouTube + Browser) tiled cleanly side-by-side with 3D curved perspective.
@@ -75,9 +76,9 @@ gradle assembleRelease assembleDebug --no-daemon
 
 ---
 
-## Developer & Support
+## Developer & Credits
 
-- **Developer:** Mahi
-- **Support / Donation:** If you want to support the developer, send via **bKash, Nagad, or Rocket** to: **`01410160777`**
-
-Idea inspired by BatasAI VR.
+- **Developer:** Abu Hossain Mahi
+- **AI Development Assistance:**
+  - Antigravity
+  - ChatGPT

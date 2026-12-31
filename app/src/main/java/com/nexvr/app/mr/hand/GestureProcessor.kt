@@ -13,6 +13,8 @@ data class GestureConfig(
     val clickCooldownMs: Long = 320L,
     val minPinchConfirmFrames: Int = 1,
     val gazeFallbackEnabled: Boolean = false,
+    val gazeAutoDwellClickEnabled: Boolean = false,
+    val requireOpenBeforePinch: Boolean = false,
     val gazeDwellMs: Long = 1150L,
     val twoHandResizeEnabled: Boolean = true
 )
@@ -30,6 +32,7 @@ class GestureProcessor {
 
     private var pinchingActive = false
     private var pinchCandidateFrames = 0
+    private var sawOpenSinceAppear = true
     private var lastPinchStartMs = 0L
     private var prevPinchX = 0.5f
     private var prevPinchY = 0.5f
@@ -54,6 +57,7 @@ class GestureProcessor {
         activePointerSide = null
         pinchingActive = false
         pinchCandidateFrames = 0
+        sawOpenSinceAppear = true
         openPalmStartMs = 0L
         twoHandWasActive = false
         gazeDwellStartMs = 0L
@@ -141,7 +145,7 @@ class GestureProcessor {
 
                 var dwellProgress = 0f
                 var dwellClicked = false
-                if (hasGazeTarget && timestampMs >= gazeCooldownUntilMs) {
+                if (config.gazeAutoDwellClickEnabled && hasGazeTarget && timestampMs >= gazeCooldownUntilMs) {
                     val headMoved = hypot(
                         headYawDeg - gazeAnchorHeadYaw,
                         headPitchDeg - gazeAnchorHeadPitch
@@ -198,6 +202,9 @@ class GestureProcessor {
             activePointerSide = dominant.side
             hasPointer = false
             pinchCandidateFrames = 0
+            // When requireOpenBeforePinch is enabled, hand must be seen open before clicking so
+            // an already-curled hand entering camera view never triggers a spurious click.
+            sawOpenSinceAppear = !config.requireOpenBeforePinch || dominant.pinchRatio >= config.pinchReleaseRatio
         }
 
         // Smooth pointer strictly from index fingertip (landmark #8) with pre-pinch stabilization
@@ -222,10 +229,13 @@ class GestureProcessor {
 
         // Hysteresis + multi-frame pinch confirmation + scale sanity check to prevent accidental clicks
         val wasPinching = pinchingActive
+        if (!wasPinching && dominant.pinchRatio >= config.pinchReleaseRatio) {
+            sawOpenSinceAppear = true
+        }
         val scaleValid = dominant.handScale >= 0.055f
         val nextPinching: Boolean
         if (!wasPinching) {
-            if (scaleValid && dominant.pinchRatio < config.pinchEnterRatio &&
+            if (sawOpenSinceAppear && scaleValid && dominant.pinchRatio < config.pinchEnterRatio &&
                 (timestampMs - lastPinchStartMs) >= config.clickCooldownMs
             ) {
                 pinchCandidateFrames++

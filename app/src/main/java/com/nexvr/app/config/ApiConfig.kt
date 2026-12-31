@@ -16,9 +16,8 @@ object ApiConfig {
     const val APK_DOWNLOAD_URL = "$GITHUB_REPOSITORY_URL/releases/latest/download/NEXVR-release.apk"
     const val DOCUMENTATION_URL = "$GITHUB_REPOSITORY_URL#readme"
 
-    const val DEVELOPER_NAME = "Mahi"
-    const val SUPPORT_NUMBER = "01410160777"
-    const val SUPPORT_METHODS = "bKash, Nagad, or Rocket"
+    const val DEVELOPER_NAME = "Abu Hossain Mahi"
+    const val AI_ASSISTANCE = "Antigravity, ChatGPT"
 
     /** Minimum automatic launch-check interval (6 hours) to avoid polling GitHub continuously. */
     const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L

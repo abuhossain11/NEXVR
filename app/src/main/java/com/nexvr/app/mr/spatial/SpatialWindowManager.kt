@@ -456,8 +456,10 @@ class SpatialWindowManager {
         if (py in 0.82f..0.98f && px in 0.08f..0.92f) return true
         // Left distance +/- controls
         if (px in 0.01f..0.11f && py in 0.36f..0.64f) return true
-        // Main menu panel
-        if (current.isDashboardVisible && px in 0.12f..0.88f && py in 0.14f..0.82f) return true
+        // Main menu panel — when visible, do not target windows hidden beneath it
+        if (current.isDashboardVisible) {
+            return px in 0.12f..0.88f && py in 0.14f..0.82f
+        }
         // Open windows + bottom controls
         return current.windows.any { win ->
             px in win.x..(win.x + win.width) && py in win.y..(win.y + win.height + 0.08f)

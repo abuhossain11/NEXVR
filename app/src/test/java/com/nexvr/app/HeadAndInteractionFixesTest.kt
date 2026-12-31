@@ -147,6 +147,10 @@ class HeadAndInteractionFixesTest {
         val (c270, s270) = CameraPassthroughRenderer.computeCameraUvRotation(dummyTex, Surface.ROTATION_270, true, 0)
         assertEquals(0f, c270, 1e-3f)
         assertEquals(1f, s270, 1e-3f)
+
+        val (cFlip, sFlip) = CameraPassthroughRenderer.computeCameraUvRotation(dummyTex, Surface.ROTATION_90, true, 0, cameraFlip180 = true)
+        assertEquals(0f, cFlip, 1e-3f)
+        assertEquals(1f, sFlip, 1e-3f)
     }
 
     @Test
@@ -159,14 +163,18 @@ class HeadAndInteractionFixesTest {
     }
 
     @Test
-    fun defaultSettings_neverAutoActivateMenusFromOpenPalm() {
+    fun defaultSettings_neverAutoActivateMenusFromOpenPalmOrGazeTimer() {
         assertFalse(NexVrSettings.DEFAULT.openPalmMenuEnabled)
+        assertFalse(NexVrSettings.DEFAULT.gazeAutoDwellClickEnabled)
         assertTrue(NexVrSettings.DEFAULT.gazeFallbackEnabled)
 
         val processor = GestureProcessor()
         val cfg = GestureConfig(
             openPalmHoldMs = 400L,
-            openPalmMenuEnabled = NexVrSettings.DEFAULT.openPalmMenuEnabled
+            openPalmMenuEnabled = NexVrSettings.DEFAULT.openPalmMenuEnabled,
+            gazeFallbackEnabled = true,
+            gazeAutoDwellClickEnabled = NexVrSettings.DEFAULT.gazeAutoDwellClickEnabled,
+            gazeDwellMs = 700L
         )
         val openPalm = fakeHand(HandSide.RIGHT, 0.5f, 0.5f, pinching = false, openPalm = true)
         val s1 = processor.process(HandTrackingSnapshot(rightHand = openPalm), 1000L, cfg)
@@ -174,6 +182,32 @@ class HeadAndInteractionFixesTest {
         assertFalse(s1.openPalmMenuTriggered)
         assertFalse(s2.openPalmMenuTriggered)
         assertEquals(0f, s2.openPalmProgress, 1e-4f)
+
+        // Gaze reticle remains visible over targets without auto-clicking when dwell timer is off
+        val gaze1 = processor.process(HandTrackingSnapshot(), 3000L, cfg, hasGazeTarget = true)
+        val gaze2 = processor.process(HandTrackingSnapshot(), 4500L, cfg, hasGazeTarget = true)
+        assertTrue(gaze2.gazeActive)
+        assertFalse(gaze1.pinchJustStarted)
+        assertFalse(gaze2.pinchJustStarted)
+        assertEquals(0f, gaze2.gazeDwellProgress, 1e-4f)
+    }
+
+    @Test
+    fun gestureProcessor_curledHandMustOpenBeforePinchClickWhenGuarded() {
+        val processor = GestureProcessor()
+        val cfg = GestureConfig(minPinchConfirmFrames = 1, requireOpenBeforePinch = true)
+        val curled = fakeHand(HandSide.RIGHT, 0.5f, 0.5f, pinching = true)
+        val open = fakeHand(HandSide.RIGHT, 0.5f, 0.5f, pinching = false)
+
+        // Hand enters camera already curled -> no immediate accidental click
+        val enteredCurled = processor.process(HandTrackingSnapshot(rightHand = curled), 1000L, cfg)
+        assertFalse(enteredCurled.pinchJustStarted)
+
+        // Once hand opens cleanly, subsequent deliberate pinch clicks normally
+        val opened = processor.process(HandTrackingSnapshot(rightHand = open), 1040L, cfg)
+        assertFalse(opened.pinchJustStarted)
+        val clicked = processor.process(HandTrackingSnapshot(rightHand = curled), 1080L, cfg)
+        assertTrue(clicked.pinchJustStarted)
     }
 
     @Test

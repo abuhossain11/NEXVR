@@ -267,16 +267,21 @@ fun SpatialSettingsPanel(
                     SettingToggleRow("Flashlight on (better hand visibility)", settings.flashlightEnabled) { v ->
                         onUpdate { it.setFlashlightEnabled(v) }
                     }
-                    SettingToggleRow("Click by looking (hands-free)", settings.gazeFallbackEnabled) { v ->
+                    SettingToggleRow("Gaze reticle visible (hands-free guide)", settings.gazeFallbackEnabled) { v ->
                         onUpdate { it.setGazeFallbackEnabled(v) }
                     }
                     if (settings.gazeFallbackEnabled) {
-                        SettingSliderRow(
-                            label = "Gaze dwell time",
-                            valueText = "${settings.gazeDwellMs} ms",
-                            value = settings.gazeDwellMs.toFloat(),
-                            range = 650f..2200f
-                        ) { v -> onUpdate { it.setGazeDwellMs(v.toLong()) } }
+                        SettingToggleRow("Auto dwell click when looking (Timer)", settings.gazeAutoDwellClickEnabled) { v ->
+                            onUpdate { it.setGazeAutoDwellClickEnabled(v) }
+                        }
+                        if (settings.gazeAutoDwellClickEnabled) {
+                            SettingSliderRow(
+                                label = "Gaze dwell time",
+                                valueText = "${settings.gazeDwellMs} ms",
+                                value = settings.gazeDwellMs.toFloat(),
+                                range = 650f..2200f
+                            ) { v -> onUpdate { it.setGazeDwellMs(v.toLong()) } }
+                        }
                     }
                     SettingToggleRow("Click with volume button", settings.volumeButtonClickEnabled) { v ->
                         onUpdate { it.setVolumeButtonClick(v) }
@@ -421,6 +426,10 @@ fun SpatialSettingsPanel(
                                 }
                             }
                         }
+                    }
+
+                    SettingToggleRow("Rotate camera 180° (Upside-down mount)", settings.cameraFlip180) { v ->
+                        onUpdate { it.setCameraFlip180(v) }
                     }
 
                     SettingSliderRow(
@@ -609,6 +618,7 @@ fun SpatialAboutApp(onOpenUpdates: () -> Unit) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("NexVR v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})", fontWeight = FontWeight.Bold, color = NexTextPrimary, fontSize = 13.sp)
                 Text("Developer: ${ApiConfig.DEVELOPER_NAME}", fontWeight = FontWeight.SemiBold, color = NexCyan, fontSize = 12.sp)
+                Text("AI Development Assistance: ${ApiConfig.AI_ASSISTANCE}", fontWeight = FontWeight.Medium, color = NexTextPrimary, fontSize = 11.sp)
                 Text("GitHub: ${ApiConfig.GITHUB_REPOSITORY_URL}", color = NexTextSecondary, fontSize = 10.sp)
                 Text("Update API: ${ApiConfig.UPDATE_API_URL}", color = NexTextMuted, fontSize = 9.sp)
             }
@@ -616,14 +626,14 @@ fun SpatialAboutApp(onOpenUpdates: () -> Unit) {
         Surface(
             color = NexSurfaceElevated,
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, NexSuccess.copy(alpha = 0.55f))
+            border = BorderStroke(1.dp, NexCyan.copy(alpha = 0.45f))
         ) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Support the Developer", fontWeight = FontWeight.Bold, color = NexSuccess, fontSize = 12.sp)
+                Text("Interaction Modes", fontWeight = FontWeight.Bold, color = NexCyan, fontSize = 11.sp)
                 Text(
-                    "If you want to support the developer, send via ${ApiConfig.SUPPORT_METHODS} to: ${ApiConfig.SUPPORT_NUMBER}",
-                    color = NexTextPrimary,
-                    fontSize = 11.sp
+                    "Supports real-time 2-hand MediaPipe tracking on rear camera plus synchronized Gaze Reticle, Volume Up, DPAD & Game Controller fallback.",
+                    color = NexTextSecondary,
+                    fontSize = 10.sp
                 )
             }
         }
@@ -633,12 +643,6 @@ fun SpatialAboutApp(onOpenUpdates: () -> Unit) {
         ) {
             Text("Check for Updates", fontWeight = FontWeight.Bold, fontSize = 11.sp)
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Idea inspired by BatasAI VR.",
-            color = NexTextMuted,
-            fontSize = 10.sp
-        )
     }
 }
 

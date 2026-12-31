@@ -201,6 +201,11 @@ class HeadTracker(context: Context) : SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun handleRotationVector(values: FloatArray) {
+        if (values.size >= 3) {
+            val sqMag = values[0] * values[0] + values[1] * values[1] + values[2] * values[2] +
+                (if (values.size >= 4) values[3] * values[3] else 0f)
+            if (sqMag < 1e-4f) return
+        }
         SensorManager.getRotationMatrixFromVector(rawSensorMatrix, values)
         val computed = FloatArray(16)
         computeWorldToGlHeadMatrix(rawSensorMatrix, displayRotation, computed)
