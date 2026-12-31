@@ -210,7 +210,7 @@ class GestureProcessor {
         } else {
             val distMove = hypot(rawX - smoothedX, rawY - smoothedY)
             if (distMove > 0.0015f) {
-                var alpha = config.pointerSmoothing.coerceIn(0.20f, 0.90f)
+                var alpha = config.pointerSmoothing.coerceIn(0.15f, 0.85f)
                 // Dampen cursor drift as thumb approaches index tip so the reticle locks onto the target
                 if (!pinchingActive && dominant.pinchRatio < config.pinchEnterRatio * 1.45f) {
                     alpha *= 0.24f
