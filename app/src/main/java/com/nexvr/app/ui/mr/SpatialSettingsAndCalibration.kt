@@ -279,7 +279,7 @@ fun SpatialSettingsPanel(
                         ) { v -> onUpdate { it.setGazeDwellMs(v.toLong()) } }
                     }
                     SettingToggleRow("Click with volume button", settings.volumeButtonClickEnabled) { v ->
-                        onUpdate { it.setVolumeButtonClickEnabled(v) }
+                        onUpdate { it.setVolumeButtonClick(v) }
                     }
                     SettingToggleRow("Open palm shows menu", settings.openPalmMenuEnabled) { v ->
                         onUpdate { it.setOpenPalmMenuEnabled(v) }
