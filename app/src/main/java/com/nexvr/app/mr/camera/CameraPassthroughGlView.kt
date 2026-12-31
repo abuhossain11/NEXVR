@@ -410,13 +410,14 @@ class CameraPassthroughRenderer(
             val eyeW = (viewportWidth / 2).coerceAtLeast(1)
             val eyeH = viewportHeight
             val (sx, sy) = computeAspectScale(eyeW, eyeH)
-            val ipdShift = ((cfg.ipdMm - 63f) / 63f) * 0.04f
+            // Share symmetric horizontal stereo convergence + IPD alignment with UI so background & windows fuse cleanly
+            val stereoNorm = cfg.stereoHorizontalNorm
 
             for (eye in 0..1) {
                 val xOrigin = if (eye == 0) 0 else eyeW
                 GLES30.glViewport(xOrigin, 0, eyeW, eyeH)
-                val shift = if (eye == 0) ipdShift else -ipdShift
-                val eyeOffsetX = cfg.passthroughOffsetX + (if (eye == 0) -0.006f else 0.006f)
+                val shift = if (eye == 0) stereoNorm * 0.55f else -stereoNorm * 0.55f
+                val eyeOffsetX = cfg.passthroughOffsetX + (if (eye == 0) -stereoNorm * 0.55f else stereoNorm * 0.55f)
                 GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uOffset"), eyeOffsetX, cfg.passthroughOffsetY)
                 GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uAspectScale"), sx, sy)
                 GLES30.glUniform1f(

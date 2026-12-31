@@ -167,7 +167,7 @@ class SettingsRepository(private val context: Context) {
                 .coerceIn(-0.25f, 0.10f),
             dockVisible = prefs[Keys.DOCK_VISIBLE] ?: NexVrSettings.DEFAULT.dockVisible,
             uiConvergenceOffset = (prefs[Keys.UI_CONVERGENCE] ?: NexVrSettings.DEFAULT.uiConvergenceOffset)
-                .coerceIn(-0.04f, 0.06f),
+                .coerceIn(-0.08f, 0.08f),
             headAnchorUiEnabled = prefs[Keys.HEAD_ANCHOR_UI] ?: NexVrSettings.DEFAULT.headAnchorUiEnabled,
             handTrackingEnabled = prefs[Keys.HAND_TRACKING] ?: NexVrSettings.DEFAULT.handTrackingEnabled,
             showHandSkeleton = prefs[Keys.SHOW_HAND_SKELETON] ?: NexVrSettings.DEFAULT.showHandSkeleton,
@@ -264,7 +264,7 @@ class SettingsRepository(private val context: Context) {
         it[Keys.DOCK_OFFSET_Y] = y.coerceIn(-0.25f, 0.10f)
     }
     suspend fun setDockVisible(visible: Boolean) = update { it[Keys.DOCK_VISIBLE] = visible }
-    suspend fun setUiConvergenceOffset(value: Float) = update { it[Keys.UI_CONVERGENCE] = value.coerceIn(-0.04f, 0.06f) }
+    suspend fun setUiConvergenceOffset(value: Float) = update { it[Keys.UI_CONVERGENCE] = value.coerceIn(-0.08f, 0.08f) }
     suspend fun setHeadAnchorUiEnabled(enabled: Boolean) = update { it[Keys.HEAD_ANCHOR_UI] = enabled }
 
     suspend fun setHandTrackingEnabled(enabled: Boolean) = update { it[Keys.HAND_TRACKING] = enabled }

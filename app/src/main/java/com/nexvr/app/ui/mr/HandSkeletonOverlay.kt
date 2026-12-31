@@ -80,20 +80,29 @@ fun HandSkeletonOverlay(
             drawCircle(color = NexMagenta, radius = 10f, center = rPos)
         }
 
-        // Crisp pointer ring (either Hand-tracked fingertip OR Gaze fallback center reticle)
+        // Crisp pointer ring + middle dot (aligned symmetrically across both eyes so it never double-visions)
         if (showPointer && gesture.pointerActive) {
-            val px = gesture.pointerX * w + if (gesture.gazeActive) 0f else stereoConvergencePx
+            val px = gesture.pointerX * w + stereoConvergencePx
             val py = gesture.pointerY * h
             val ringRadius = when {
-                gesture.isPinching -> 10f
-                gesture.gazeActive -> 16f
-                else -> 14f
+                gesture.isPinching -> 8.5f
+                gesture.gazeActive -> 15f
+                else -> 13.5f
             }
-            val accent = when (gesture.activeGesture) {
-                HandGestureType.PINCHING -> NexSuccess
-                HandGestureType.TWO_HAND_RESIZE -> NexMagenta
-                HandGestureType.GAZE_RETICLE -> Color(0xFF38BDF8)
+            val accent = when {
+                gesture.isPinching -> NexSuccess
+                gesture.activeGesture == HandGestureType.TWO_HAND_RESIZE -> NexMagenta
+                gesture.gazeActive -> Color(0xFF38BDF8)
                 else -> NexCyan
+            }
+
+            // Extra glow aura during active thumb-index pinch click
+            if (gesture.isPinching) {
+                drawCircle(
+                    color = NexSuccess.copy(alpha = 0.32f),
+                    radius = ringRadius + 10f,
+                    center = Offset(px, py)
+                )
             }
 
             // Outer dark halo for high contrast on bright passthrough scenes
@@ -107,7 +116,7 @@ fun HandSkeletonOverlay(
                 color = NexTextPrimary,
                 radius = ringRadius,
                 center = Offset(px, py),
-                style = Stroke(width = if (gesture.gazeActive) 2.5f else 3.5f)
+                style = Stroke(width = if (gesture.gazeActive) 2.5f else if (gesture.isPinching) 4f else 3f)
             )
             // Gaze dwell progress arc when using sensor/gaze fallback
             if (gesture.gazeActive && gesture.gazeDwellProgress > 0.02f) {
@@ -121,10 +130,10 @@ fun HandSkeletonOverlay(
                     style = Stroke(width = 4.5f, cap = StrokeCap.Round)
                 )
             }
-            // Colored center dot
+            // Colored center dot (grows slightly on pinch click confirmation)
             drawCircle(
                 color = accent,
-                radius = if (gesture.isPinching) 5.5f else 3.8f,
+                radius = if (gesture.isPinching) 6.0f else 3.8f,
                 center = Offset(px, py)
             )
         }

@@ -200,7 +200,7 @@ class GestureProcessor {
             pinchCandidateFrames = 0
         }
 
-        // Smooth pointer from index fingertip with pre-pinch stabilization
+        // Smooth pointer strictly from index fingertip (landmark #8) with pre-pinch stabilization
         val rawX = dominant.indexTip.x.coerceIn(0f, 1f)
         val rawY = dominant.indexTip.y.coerceIn(0f, 1f)
         if (!hasPointer) {
@@ -209,10 +209,11 @@ class GestureProcessor {
             hasPointer = true
         } else {
             val distMove = hypot(rawX - smoothedX, rawY - smoothedY)
-            if (distMove > 0.0022f) {
-                var alpha = config.pointerSmoothing.coerceIn(0.15f, 0.85f)
-                if (!pinchingActive && dominant.pinchRatio < config.pinchEnterRatio * 1.38f) {
-                    alpha *= 0.28f
+            if (distMove > 0.0015f) {
+                var alpha = config.pointerSmoothing.coerceIn(0.20f, 0.90f)
+                // Dampen cursor drift as thumb approaches index tip so the reticle locks onto the target
+                if (!pinchingActive && dominant.pinchRatio < config.pinchEnterRatio * 1.45f) {
+                    alpha *= 0.24f
                 }
                 smoothedX += (rawX - smoothedX) * alpha
                 smoothedY += (rawY - smoothedY) * alpha

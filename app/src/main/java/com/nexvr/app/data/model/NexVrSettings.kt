@@ -73,7 +73,7 @@ data class NexVrSettings(
     val dockOffsetX: Float = 0.0f,           // -0.25 .. +0.25
     val dockOffsetY: Float = 0.0f,           // -0.25 .. +0.10
     val dockVisible: Boolean = true,
-    val uiConvergenceOffset: Float = 0.012f,
+    val uiConvergenceOffset: Float = 0.0f,   // -0.08 .. +0.08 (0.0 = symmetric screen centers)
     val headAnchorUiEnabled: Boolean = true,
     // Hand Tracking, Pointer, Gaze Fallback & Gestures
     val handTrackingEnabled: Boolean = true,
@@ -109,6 +109,13 @@ data class NexVrSettings(
      */
     val lensOpticalScale: Float
         get() = (52.0f / screenToLensMm.coerceIn(35.0f, 80.0f)).coerceIn(0.75f, 1.35f)
+
+    /**
+     * Normalized symmetric stereo horizontal alignment offset shared identically by
+     * both OpenGL passthrough eyes and floating Compose UI eyes so left/right images fuse cleanly.
+     */
+    val stereoHorizontalNorm: Float
+        get() = (uiConvergenceOffset + ((ipdMm - 63.0f) * 0.0022f)).coerceIn(-0.12f, 0.12f)
 
     companion object {
         val DEFAULT = NexVrSettings()

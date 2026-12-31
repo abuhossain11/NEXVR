@@ -61,6 +61,7 @@ class UpdateAndSettingsTest {
         assertEquals(AppLanguage.ENGLISH, defaults.appLanguage)
         assertTrue(defaults.screenLight in 0.35f..1.0f)
         assertTrue(defaults.liquidGlassEnabled)
+        assertEquals(0.0f, defaults.stereoHorizontalNorm, 1e-5f)
         assertFalse(defaults.startInScene)
         assertFalse(defaults.flashlightEnabled)
         assertTrue(defaults.volumeButtonClickEnabled)

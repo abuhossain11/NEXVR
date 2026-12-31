@@ -344,7 +344,7 @@ fun SpatialSettingsPanel(
                 }
 
                 SettingsTab.LENS -> {
-                    SettingsGroupHeader("Lens & Optical Calibration", NexCyan)
+                    SettingsGroupHeader("Lens & Stereo Alignment (Double-Vision Fix)", NexCyan)
                     SettingSliderRow(
                         label = "Distance between lenses (IPD)",
                         valueText = "${settings.ipdMm.toInt()} mm",
@@ -353,11 +353,31 @@ fun SpatialSettingsPanel(
                     ) { v -> onUpdate { it.setIpdMm(v) } }
 
                     SettingSliderRow(
+                        label = "Horizontal Offset / Convergence",
+                        valueText = String.format(Locale.US, "%+.3f", settings.uiConvergenceOffset),
+                        value = settings.uiConvergenceOffset,
+                        range = -0.08f..0.08f
+                    ) { v -> onUpdate { it.setUiConvergence(v) } }
+
+                    SettingSliderRow(
                         label = "Screen to lens distance",
                         valueText = "${settings.screenToLensMm.toInt()} mm",
                         value = settings.screenToLensMm,
                         range = 35f..80f
                     ) { v -> onUpdate { it.setScreenToLensMm(v) } }
+
+                    OutlinedButton(
+                        onClick = {
+                            onUpdate {
+                                it.setIpdMm(63f)
+                                it.setUiConvergence(0.0f)
+                            }
+                        },
+                        border = BorderStroke(1.dp, NexPurple),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("Center Stereo Alignment (63mm / 0.00)", fontSize = 10.sp, color = NexPurple)
+                    }
 
                     SettingToggleRow("Straightening edges (barrel warp)", settings.barrelDistortionEnabled) { v ->
                         onUpdate { it.setBarrelDistortion(v) }

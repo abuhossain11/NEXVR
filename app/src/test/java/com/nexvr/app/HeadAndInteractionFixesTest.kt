@@ -239,6 +239,39 @@ class HeadAndInteractionFixesTest {
         assertFalse(mgr.handleSystemBack())
     }
 
+    @Test
+    fun gestureProcessor_pointerTracksIndexTipAndPinchClicksOnceWithoutSpam() {
+        val processor = GestureProcessor()
+        val cfg = GestureConfig(
+            pointerSmoothing = 1.0f,
+            pinchEnterRatio = 0.36f,
+            pinchReleaseRatio = 0.50f,
+            minPinchConfirmFrames = 2,
+            clickCooldownMs = 300L
+        )
+        val openAtTarget = fakeHand(HandSide.RIGHT, 0.28f, 0.64f, pinching = false)
+        val moveState = processor.process(HandTrackingSnapshot(rightHand = openAtTarget), 1000L, cfg)
+        assertEquals(0.28f, moveState.pointerX, 0.01f)
+        assertEquals(0.64f, moveState.pointerY, 0.01f)
+        assertFalse(moveState.isPinching)
+
+        // Thumb & index pinch triggers exactly one click after confirm frames, no spam while held
+        val pinchAtTarget = fakeHand(HandSide.RIGHT, 0.28f, 0.64f, pinching = true)
+        processor.process(HandTrackingSnapshot(rightHand = pinchAtTarget), 1050L, cfg)
+        val click1 = processor.process(HandTrackingSnapshot(rightHand = pinchAtTarget), 1083L, cfg)
+        assertTrue(click1.isPinching)
+        assertTrue(click1.pinchJustStarted)
+
+        val held = processor.process(HandTrackingSnapshot(rightHand = pinchAtTarget), 1500L, cfg)
+        assertTrue(held.isPinching)
+        assertFalse(held.pinchJustStarted)
+
+        // Releasing thumb from index resets cleanly
+        val released = processor.process(HandTrackingSnapshot(rightHand = openAtTarget), 1533L, cfg)
+        assertFalse(released.isPinching)
+        assertTrue(released.pinchJustReleased)
+    }
+
     private fun fakeHand(
         side: HandSide,
         indexX: Float,

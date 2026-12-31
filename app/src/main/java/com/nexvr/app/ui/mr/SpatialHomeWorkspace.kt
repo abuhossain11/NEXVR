@@ -154,7 +154,8 @@ fun SpatialEyeViewport(
 
     val stereoSign = if (!cfg.vrModeEnabled) 0f else if (isMirrorEye) -1f else 1f
     val density = LocalDensity.current
-    val convergenceShiftPx = with(density) { (cfg.uiConvergenceOffset * 240f * stereoSign).dp.toPx() }
+    val primaryConvPx = with(density) { (cfg.stereoHorizontalNorm * 260f).dp.toPx() }
+    val convergenceShiftPx = primaryConvPx * stereoSign
     val effectiveScale = cfg.effectiveUiScale
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -333,7 +334,7 @@ fun SpatialEyeViewport(
                         planePointerY in win.y..(win.y + win.height + 0.08f)
 
                     val winCenterNorm = (win.x + win.width * 0.5f) - 0.5f
-                    val curveAngleY = -winCenterNorm * (cfg.windowCurveStrength * 26f)
+                    val curveAngleY = -winCenterNorm * (cfg.windowCurveStrength * 14f)
 
                     SpatialWindowFrame(
                         window = win,
@@ -440,10 +441,10 @@ fun SpatialEyeViewport(
         }
 
         // 7. Virtual Hands + Ring Cursor OR Center Gaze Fallback Reticle
-        // Keep primary eye overlay at 0px convergence shift so cursor aligns 1:1 with touch dispatch coordinates;
-        // offset mirror eye by -2*convergenceShiftPx so hand ring converges on the UI plane without double-vision.
+        // Keep primary eye overlay at 0px shift so cursor aligns 1:1 with touch dispatch coordinates;
+        // offset mirror eye by -2*primaryConvPx so both eyes' reticles fuse on the converged UI plane.
         if (cfg.handTrackingEnabled || cfg.gazeFallbackEnabled) {
-            val pointerShiftPx = if (isMirrorEye) -2f * kotlin.math.abs(convergenceShiftPx) else 0f
+            val pointerShiftPx = if (isMirrorEye && cfg.vrModeEnabled) -2f * primaryConvPx else 0f
             HandSkeletonOverlay(
                 snapshot = handSnapshot,
                 gesture = gestureState,

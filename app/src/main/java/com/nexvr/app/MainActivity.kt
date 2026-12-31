@@ -257,11 +257,12 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(
                     state.settings.vrModeEnabled,
-                    state.settings.uiConvergenceOffset
+                    state.settings.uiConvergenceOffset,
+                    state.settings.ipdMm
                 ) {
                     val vw = viewModel.pointerDispatcher.viewportWidthPx.coerceAtLeast(1)
                     val stereoSign = if (state.settings.vrModeEnabled) 1f else 0f
-                    val convPx = with(density) { (state.settings.uiConvergenceOffset * 240f * stereoSign).dp.toPx() }
+                    val convPx = with(density) { (state.settings.stereoHorizontalNorm * 260f * stereoSign).dp.toPx() }
                     viewModel.currentConvergenceShiftNormX = convPx / vw.toFloat()
                 }
 

@@ -66,9 +66,17 @@ class HandTrackingEngine(context: Context) {
     private val isReleased = AtomicBoolean(false)
     private var lastFrameTimestampMs = 0L
 
-    // Double-buffered bitmap ring so MediaPipe async thread never reads a bitmap mid-overwrite
-    private val bitmapRing = arrayOfNulls<Bitmap>(2)
+    // Triple-buffered bitmap ring so MediaPipe async graph never reads a bitmap mid-overwrite
+    private val bitmapRing = arrayOfNulls<Bitmap>(3)
     private var ringSlot = 0
+
+    // Per-hand velocity-adaptive EMA landmark filter & transient drop coast state
+    private val smoothedLeftLandmarks = ArrayList<HandLandmarkPoint>(21)
+    private val smoothedRightLandmarks = ArrayList<HandLandmarkPoint>(21)
+    private var lastLeftSeenMs = 0L
+    private var lastRightSeenMs = 0L
+    private var lastHeldLeft: TrackedHand? = null
+    private var lastHeldRight: TrackedHand? = null
 
     init {
         initializeLandmarker()
@@ -112,9 +120,9 @@ class HandTrackingEngine(context: Context) {
                 .setBaseOptions(baseOptions)
                 .setRunningMode(RunningMode.LIVE_STREAM)
                 .setNumHands(2)
-                .setMinHandDetectionConfidence(0.55f)
-                .setMinHandPresenceConfidence(0.55f)
-                .setMinTrackingConfidence(0.55f)
+                .setMinHandDetectionConfidence(0.32f)
+                .setMinHandPresenceConfidence(0.32f)
+                .setMinTrackingConfidence(0.32f)
                 .setResultListener { result, inputImage ->
                     onLandmarkerResult(result, inputImage)
                 }
@@ -147,8 +155,8 @@ class HandTrackingEngine(context: Context) {
             val landmarker = handLandmarker ?: return
 
             val nowMs = SystemClock.uptimeMillis()
-            val minGapMs = if (saveBatteryMode) 50L else 1L
-            if (nowMs - lastFrameTimestampMs < minGapMs) return
+            val minGapMs = if (saveBatteryMode) 45L else 0L
+            if (minGapMs > 0L && nowMs - lastFrameTimestampMs < minGapMs) return
             lastFrameTimestampMs = nowMs
 
             val rot = imageProxy.imageInfo.rotationDegrees
@@ -187,7 +195,7 @@ class HandTrackingEngine(context: Context) {
         }
 
         val slot = ringSlot
-        ringSlot = (ringSlot + 1) and 1
+        ringSlot = (ringSlot + 1) % bitmapRing.size
         val bmp = bitmapRing[slot]?.takeIf { it.width == width && it.height == height }
             ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
                 bitmapRing[slot] = it
@@ -239,15 +247,50 @@ class HandTrackingEngine(context: Context) {
 
         val sx = aspectScaleX.coerceAtLeast(0.25f)
         val sy = aspectScaleY.coerceAtLeast(0.25f)
-        val zoom = (passthroughZoom * lensOpticalScale).coerceAtLeast(0.85f)
+        val zoom = (passthroughZoom * lensOpticalScale).coerceAtLeast(0.75f)
         val vx = ((normX - 0.5f - passthroughOffsetX) * zoom / sx) + 0.5f
         val vy = ((normY - 0.5f + passthroughOffsetY) * zoom / sy) + 0.5f
-        return vx.coerceIn(-0.08f, 1.08f) to vy.coerceIn(-0.08f, 1.08f)
+        return vx.coerceIn(-0.12f, 1.12f) to vy.coerceIn(-0.12f, 1.12f)
+    }
+
+    private fun smoothLandmarks(
+        side: HandSide,
+        raw: List<HandLandmarkPoint>
+    ): List<HandLandmarkPoint> {
+        val state = if (side == HandSide.LEFT) smoothedLeftLandmarks else smoothedRightLandmarks
+        if (state.size != raw.size) {
+            state.clear()
+            state.addAll(raw)
+            return raw
+        }
+        val smoothed = ArrayList<HandLandmarkPoint>(raw.size)
+        for (i in raw.indices) {
+            val prev = state[i]
+            val cur = raw[i]
+            val dx = cur.x - prev.x
+            val dy = cur.y - prev.y
+            val dist = kotlin.math.hypot(dx, dy)
+            // Adaptive One-Euro-style alpha: rock-solid when still (~0.24), fast response on swipes (~0.78)
+            val alpha = if (dist < 0.002f) {
+                0.22f
+            } else {
+                (0.26f + dist * 6.5f).coerceIn(0.26f, 0.80f)
+            }
+            val pt = HandLandmarkPoint(
+                x = prev.x + dx * alpha,
+                y = prev.y + dy * alpha,
+                z = prev.z + (cur.z - prev.z) * alpha
+            )
+            state[i] = pt
+            smoothed.add(pt)
+        }
+        return smoothed
     }
 
     private fun onLandmarkerResult(result: HandLandmarkerResult, inputImage: MPImage) {
         if (isReleased.get()) return
-        val inferenceMs = (SystemClock.uptimeMillis() - result.timestampMs()).coerceAtLeast(0L)
+        val nowMs = SystemClock.uptimeMillis()
+        val inferenceMs = (nowMs - result.timestampMs()).coerceAtLeast(0L)
 
         var leftHand: TrackedHand? = null
         var rightHand: TrackedHand? = null
@@ -261,30 +304,31 @@ class HandTrackingEngine(context: Context) {
             val rawLandmarks = allLandmarks[i]
             val category = allHandedness.getOrNull(i)?.firstOrNull()
             val rawLabel = category?.categoryName().orEmpty()
-            val confidence = category?.score() ?: 0.8f
-            if (confidence < 0.55f) continue
+            val confidence = category?.score() ?: 0.75f
+            if (confidence < 0.30f) continue
 
-            val points = rawLandmarks.map { lm ->
+            val mappedPoints = rawLandmarks.map { lm ->
                 val (vx, vy) = mapCameraToViewport(lm.x(), lm.y())
                 HandLandmarkPoint(x = vx, y = vy, z = lm.z())
             }
 
-            // On a non-mirrored rear camera facing away from the viewer, MediaPipe's selfie-trained
-            // Left/Right label is often inverted when backs of hands face the lens; resolve cleanly.
+            // On a non-mirrored rear camera facing away from the viewer, resolve consistent Left/Right
             val side = when {
                 rawLabel.equals("Left", ignoreCase = true) -> HandSide.LEFT
                 rawLabel.equals("Right", ignoreCase = true) -> HandSide.RIGHT
-                else -> if ((points.firstOrNull()?.x ?: 0.5f) < 0.5f) HandSide.LEFT else HandSide.RIGHT
+                else -> if ((mappedPoints.firstOrNull()?.x ?: 0.5f) < 0.5f) HandSide.LEFT else HandSide.RIGHT
             }
+
+            val smoothedPoints = smoothLandmarks(side, mappedPoints)
 
             val tracked = GestureProcessor.buildTrackedHand(
                 side = side,
                 confidence = confidence,
-                landmarks = points,
+                landmarks = smoothedPoints,
                 pinchThreshold = pinchThreshold
             ) ?: continue
 
-            if (tracked.palmCenter.x !in 0.01f..0.99f || tracked.palmCenter.y !in 0.01f..0.99f) {
+            if (tracked.palmCenter.x !in -0.10f..1.10f || tracked.palmCenter.y !in -0.10f..1.10f) {
                 continue
             }
 
@@ -292,7 +336,6 @@ class HandTrackingEngine(context: Context) {
         }
 
         // When two hands are visible, assign consistently by screen side (left = LEFT, right = RIGHT)
-        // so left/right hands never swap colors/identities mid-movement on a rear camera.
         if (candidates.size == 2) {
             val sorted = candidates.sortedBy { it.second.palmCenter.x }
             leftHand = sorted[0].second.copy(side = HandSide.LEFT)
@@ -300,6 +343,27 @@ class HandTrackingEngine(context: Context) {
         } else if (candidates.size == 1) {
             val (side, hand) = candidates[0]
             if (side == HandSide.LEFT) leftHand = hand else rightHand = hand
+        }
+
+        // Transient drop-coast protection (160ms) so flickering frames never blink LH/RH or abort pinches
+        if (leftHand != null) {
+            lastLeftSeenMs = nowMs
+            lastHeldLeft = leftHand
+        } else if (nowMs - lastLeftSeenMs <= 160L) {
+            leftHand = lastHeldLeft
+        } else {
+            smoothedLeftLandmarks.clear()
+            lastHeldLeft = null
+        }
+
+        if (rightHand != null) {
+            lastRightSeenMs = nowMs
+            lastHeldRight = rightHand
+        } else if (nowMs - lastRightSeenMs <= 160L) {
+            rightHand = lastHeldRight
+        } else {
+            smoothedRightLandmarks.clear()
+            lastHeldRight = null
         }
 
         _snapshot.value = HandTrackingSnapshot(
@@ -313,6 +377,10 @@ class HandTrackingEngine(context: Context) {
     }
 
     fun clearHands() {
+        smoothedLeftLandmarks.clear()
+        smoothedRightLandmarks.clear()
+        lastHeldLeft = null
+        lastHeldRight = null
         _snapshot.update { it.copy(leftHand = null, rightHand = null, inferenceTimeMs = 0L) }
     }
 
@@ -323,8 +391,7 @@ class HandTrackingEngine(context: Context) {
             } catch (_: Throwable) {
             }
             handLandmarker = null
-            bitmapRing[0] = null
-            bitmapRing[1] = null
+            for (i in bitmapRing.indices) bitmapRing[i] = null
         }
     }
 

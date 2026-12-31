@@ -1062,6 +1062,13 @@ fun SpatialControlsPanel(
             valueRange = 55f..75f,
             colors = SliderDefaults.colors(thumbColor = NexCyan, activeTrackColor = NexCyan)
         )
+        Text("Horizontal Stereo Convergence: ${String.format(Locale.US, "%+.3f", settings.uiConvergenceOffset)}", color = NexTextSecondary, fontSize = 12.sp)
+        Slider(
+            value = settings.uiConvergenceOffset,
+            onValueChange = { v -> onUpdate { it.setUiConvergence(v) } },
+            valueRange = -0.08f..0.08f,
+            colors = SliderDefaults.colors(thumbColor = NexPurple, activeTrackColor = NexPurple)
+        )
         OutlinedButton(onClick = onRecenter, border = BorderStroke(1.dp, NexCyan)) {
             Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = NexCyan, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
