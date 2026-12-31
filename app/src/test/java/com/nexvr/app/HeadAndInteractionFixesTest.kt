@@ -235,7 +235,11 @@ class HeadAndInteractionFixesTest {
     @Test
     fun gestureProcessor_gazeFallbackDwellsAndClicksOnlyOnTarget() {
         val processor = GestureProcessor()
-        val cfg = GestureConfig(gazeFallbackEnabled = true, gazeDwellMs = 1000L)
+        val cfg = GestureConfig(
+            gazeFallbackEnabled = true,
+            gazeAutoDwellClickEnabled = true,
+            gazeDwellMs = 1000L
+        )
         val empty = HandTrackingSnapshot(isAvailable = false)
 
         val offTarget = processor.process(empty, 1000L, cfg, headYawDeg = 0f, headPitchDeg = 0f, hasGazeTarget = false)
