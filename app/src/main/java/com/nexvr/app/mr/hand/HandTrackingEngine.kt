@@ -61,6 +61,9 @@ class HandTrackingEngine(context: Context) {
     @Volatile
     var mirrorHandX: Boolean = false
 
+    @Volatile
+    var cameraFlip180: Boolean = false
+
     private var handLandmarker: HandLandmarker? = null
     private var activeDelegateName = "CPU"
     private val isReleased = AtomicBoolean(false)
@@ -83,10 +86,12 @@ class HandTrackingEngine(context: Context) {
     }
 
     private fun initializeLandmarker() {
-        val created = tryCreateLandmarker(Delegate.GPU)?.also {
-            activeDelegateName = "MediaPipe GPU"
-        } ?: tryCreateLandmarker(Delegate.CPU)?.also {
+        // Prefer CPU (XNNPACK) first for rock-solid compatibility alongside CameraX + GLES3;
+        // fall back to GPU if needed. Previously GPU could fail async in ErrorListener without fallback.
+        val created = tryCreateLandmarker(Delegate.CPU)?.also {
             activeDelegateName = "MediaPipe CPU"
+        } ?: tryCreateLandmarker(Delegate.GPU)?.also {
+            activeDelegateName = "MediaPipe GPU"
         }
 
         handLandmarker = created
@@ -120,13 +125,28 @@ class HandTrackingEngine(context: Context) {
                 .setBaseOptions(baseOptions)
                 .setRunningMode(RunningMode.LIVE_STREAM)
                 .setNumHands(2)
-                .setMinHandDetectionConfidence(0.32f)
-                .setMinHandPresenceConfidence(0.32f)
-                .setMinTrackingConfidence(0.32f)
+                .setMinHandDetectionConfidence(0.28f)
+                .setMinHandPresenceConfidence(0.28f)
+                .setMinTrackingConfidence(0.28f)
                 .setResultListener { result, inputImage ->
                     onLandmarkerResult(result, inputImage)
                 }
                 .setErrorListener { error ->
+                    if (delegate == Delegate.GPU && !isReleased.get()) {
+                        try {
+                            handLandmarker?.close()
+                        } catch (_: Throwable) {
+                        }
+                        val cpuFallback = tryCreateLandmarker(Delegate.CPU)
+                        if (cpuFallback != null) {
+                            handLandmarker = cpuFallback
+                            activeDelegateName = "MediaPipe CPU"
+                            _snapshot.update {
+                                it.copy(activeDelegate = "MediaPipe CPU", isAvailable = true, errorMessage = null)
+                            }
+                            return@setErrorListener
+                        }
+                    }
                     _snapshot.update {
                         it.copy(
                             isAvailable = handLandmarker != null,
@@ -157,9 +177,12 @@ class HandTrackingEngine(context: Context) {
             val nowMs = SystemClock.uptimeMillis()
             val minGapMs = if (saveBatteryMode) 45L else 0L
             if (minGapMs > 0L && nowMs - lastFrameTimestampMs < minGapMs) return
-            lastFrameTimestampMs = nowMs
+            // MediaPipe LIVE_STREAM requires strictly monotonic timestamps
+            val frameTs = maxOf(nowMs, lastFrameTimestampMs + 1L)
+            lastFrameTimestampMs = frameTs
 
-            val rot = imageProxy.imageInfo.rotationDegrees
+            val rawRot = imageProxy.imageInfo.rotationDegrees
+            val rot = if (cameraFlip180) (rawRot + 180) % 360 else rawRot
             val uprightW = if (rot == 90 || rot == 270) imageProxy.height else imageProxy.width
             val uprightH = if (rot == 90 || rot == 270) imageProxy.width else imageProxy.height
             if (uprightW > 0 && uprightH > 0) {
@@ -172,7 +195,7 @@ class HandTrackingEngine(context: Context) {
                 .setRotationDegrees(rot)
                 .build()
 
-            landmarker.detectAsync(mpImage, imageOptions, nowMs)
+            landmarker.detectAsync(mpImage, imageOptions, frameTs)
         } catch (_: Throwable) {
             // Keep camera stream running cleanly if a transient frame fails
         } finally {
@@ -247,7 +270,7 @@ class HandTrackingEngine(context: Context) {
 
         val sx = aspectScaleX.coerceAtLeast(0.25f)
         val sy = aspectScaleY.coerceAtLeast(0.25f)
-        val zoom = (passthroughZoom * lensOpticalScale).coerceAtLeast(0.75f)
+        val zoom = (passthroughZoom * lensOpticalScale).coerceAtLeast(0.85f)
         val vx = ((normX - 0.5f - passthroughOffsetX) * zoom / sx) + 0.5f
         val vy = ((normY - 0.5f + passthroughOffsetY) * zoom / sy) + 0.5f
         return vx.coerceIn(-0.12f, 1.12f) to vy.coerceIn(-0.12f, 1.12f)
@@ -305,7 +328,7 @@ class HandTrackingEngine(context: Context) {
             val category = allHandedness.getOrNull(i)?.firstOrNull()
             val rawLabel = category?.categoryName().orEmpty()
             val confidence = category?.score() ?: 0.75f
-            if (confidence < 0.30f) continue
+            if (confidence < 0.28f) continue
 
             val mappedPoints = rawLandmarks.map { lm ->
                 val (vx, vy) = mapCameraToViewport(lm.x(), lm.y())

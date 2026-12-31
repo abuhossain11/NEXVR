@@ -128,7 +128,6 @@ fun SpatialEyeViewport(
     gestureState: GestureState,
     appData: SpatialAppData,
     browserSession: SpatialWebSession,
-    youtubeSession: SpatialWebSession,
     translateSession: SpatialWebSession,
     videoThumbCache: VideoThumbnailCache,
     galleryScanner: MediaGalleryScanner,
@@ -137,6 +136,8 @@ fun SpatialEyeViewport(
     fps: Int,
     headParallaxX: Float,
     headParallaxY: Float,
+    eyeWidthMm: Float = 0f,
+    onConvergenceChanged: (convPx: Float, normShiftX: Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val cfg = appData.settings
@@ -156,13 +157,24 @@ fun SpatialEyeViewport(
 
     val stereoSign = if (!cfg.vrModeEnabled) 0f else if (isMirrorEye) -1f else 1f
     val density = LocalDensity.current
-    val primaryConvPx = with(density) { (cfg.stereoHorizontalNorm * 260f).dp.toPx() }
-    val convergenceShiftPx = primaryConvPx * stereoSign
     val effectiveScale = cfg.effectiveUiScale
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val boxWidthPx = with(density) { maxWidth.toPx() }
         val boxHeightPx = with(density) { maxHeight.toPx() }
+        val primaryConvPx = if (cfg.vrModeEnabled && boxWidthPx > 0f) {
+            boxWidthPx * cfg.effectiveStereoShiftNorm(eyeWidthMm)
+        } else {
+            0f
+        }
+        val convergenceShiftPx = primaryConvPx * stereoSign
+
+        LaunchedEffect(primaryConvPx, convergenceShiftPx, boxWidthPx) {
+            onConvergenceChanged(
+                primaryConvPx,
+                if (boxWidthPx > 0f) convergenceShiftPx / boxWidthPx else 0f
+            )
+        }
 
         val userOffsetX = cfg.interfaceOffsetX * boxWidthPx
         val userOffsetY = cfg.interfaceOffsetY * boxHeightPx
@@ -355,7 +367,6 @@ fun SpatialEyeViewport(
                         onBack = {
                             when (win.appType) {
                                 VirtualAppType.BROWSER -> if (browserSession.state.value.canGoBack) browserSession.goBack() else windowManager.navigateBack(win.id)
-                                VirtualAppType.YOUTUBE -> if (youtubeSession.state.value.canGoBack) youtubeSession.goBack() else windowManager.navigateBack(win.id)
                                 else -> windowManager.navigateBack(win.id)
                             }
                         },
@@ -364,7 +375,6 @@ fun SpatialEyeViewport(
                         onScrollUp = {
                             when (win.appType) {
                                 VirtualAppType.BROWSER -> browserSession.scrollBy(-220)
-                                VirtualAppType.YOUTUBE -> youtubeSession.scrollBy(-220)
                                 VirtualAppType.TRANSLATE -> translateSession.scrollBy(-220)
                                 else -> Unit
                             }
@@ -372,7 +382,6 @@ fun SpatialEyeViewport(
                         onScrollDown = {
                             when (win.appType) {
                                 VirtualAppType.BROWSER -> browserSession.scrollBy(220)
-                                VirtualAppType.YOUTUBE -> youtubeSession.scrollBy(220)
                                 VirtualAppType.TRANSLATE -> translateSession.scrollBy(220)
                                 else -> Unit
                             }
@@ -389,7 +398,6 @@ fun SpatialEyeViewport(
                             handSnapshot = handSnapshot,
                             gestureState = gestureState,
                             browserSession = browserSession,
-                            youtubeSession = youtubeSession,
                             translateSession = translateSession,
                             videoThumbCache = videoThumbCache,
                             galleryScanner = galleryScanner,
@@ -415,6 +423,7 @@ fun SpatialEyeViewport(
                     textSharpness = cfg.textSharpness,
                     gazeMode = gestureState.gazeActive,
                     onOpenApp = { app -> windowManager.openApp(app) },
+                    onOpenCinema = { windowManager.enterCinemaMode() },
                     onExitApp = onExitApp,
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -422,7 +431,7 @@ fun SpatialEyeViewport(
                 )
             }
 
-            // 6. Floating Glassmorphic Bottom Dock (Time, REC, YouTube, Browser, Cinema, Games, Apps, More, Close, Drag Handle)
+            // 6. Floating Glassmorphic Bottom Dock (Time, REC, Browser, Cinema, Games, Apps, More, Close, Drag Handle)
             if (cfg.dockVisible) {
                 val dockOffXPx = (cfg.dockOffsetX * boxWidthPx).roundToInt()
                 val dockOffYPx = (cfg.dockOffsetY * boxHeightPx).roundToInt()
@@ -484,6 +493,7 @@ private fun MainFloatingMenuPanel(
     textSharpness: Float,
     gazeMode: Boolean,
     onOpenApp: (VirtualAppType) -> Unit,
+    onOpenCinema: () -> Unit,
     onExitApp: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -536,7 +546,7 @@ private fun MainFloatingMenuPanel(
                         )
                         Text(
                             text = if (gazeMode) {
-                                "Look at a button to dwell-select, or press Volume Up / show hands."
+                                "Aim center reticle and press Volume Up / Controller A, or point & pinch with hand."
                             } else {
                                 strings.lookThenPinchDesc
                             },
@@ -597,12 +607,12 @@ private fun MainFloatingMenuPanel(
                 )
 
                 MenuSectionRow(
-                    title = "Files & App",
+                    title = "Cinema & Files",
                     items = listOf(
+                        MenuIconDef(strings.cinema, Icons.Rounded.Movie, Color(0xFF7C3AED), onOpenCinema),
                         MenuIconDef(strings.files, Icons.Rounded.Folder, Color(0xFF6366F1)) { onOpenApp(VirtualAppType.FILE_MANAGER) },
-                        MenuIconDef("Media", Icons.Rounded.Movie, Color(0xFF7C3AED)) { onOpenApp(VirtualAppType.MEDIA_PLAYER) },
-                        MenuIconDef(strings.magnifier, Icons.Rounded.Search, Color(0xFF0284C7)) { onOpenApp(VirtualAppType.MAGNIFIER) },
-                        MenuIconDef(strings.about, Icons.Rounded.Info, Color(0xFF0EA5E9)) { onOpenApp(VirtualAppType.ABOUT) },
+                        MenuIconDef("Media", Icons.Rounded.PlayArrow, Color(0xFF0EA5E9)) { onOpenApp(VirtualAppType.MEDIA_PLAYER) },
+                        MenuIconDef(strings.about, Icons.Rounded.Info, Color(0xFF0284C7)) { onOpenApp(VirtualAppType.ABOUT) },
                         MenuIconDef(strings.exit, Icons.AutoMirrored.Rounded.ExitToApp, Color(0xFF4B5563), onExitApp)
                     )
                 )
@@ -661,7 +671,7 @@ private fun BottomApplicationDock(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.fillMaxWidth(0.90f),
+        modifier = modifier.fillMaxWidth(0.86f),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -703,9 +713,6 @@ private fun BottomApplicationDock(
                     }
                 }
 
-                MenuIconButton(strings.youtube, Icons.Rounded.PlayArrow, Color(0xFFEF4444), Modifier.weight(1f)) {
-                    onOpenApp(VirtualAppType.YOUTUBE)
-                }
                 MenuIconButton(strings.browser, Icons.Rounded.NearMe, Color(0xFF3B82F6), Modifier.weight(1f)) {
                     onOpenApp(VirtualAppType.BROWSER)
                 }

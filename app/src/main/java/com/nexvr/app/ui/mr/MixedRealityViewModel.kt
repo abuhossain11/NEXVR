@@ -89,7 +89,6 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     val updateManager = NexVrUpdateManager(application)
 
     val browserSession = SpatialWebSession(application, "https://www.google.com", desktopMode = false)
-    val youtubeSession = SpatialWebSession(application, "https://m.youtube.com", desktopMode = false)
     val translateSession = SpatialWebSession(application, "https://translate.google.com", desktopMode = false)
 
     var onCinemaVideoSizeChanged: ((Int, Int) -> Unit)? = null
@@ -268,6 +267,7 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
                 handTrackingEngine.passthroughOffsetX = cfg.passthroughOffsetX
                 handTrackingEngine.passthroughOffsetY = cfg.passthroughOffsetY
                 handTrackingEngine.mirrorHandX = cfg.mirrorHandX
+                handTrackingEngine.cameraFlip180 = cfg.cameraFlip180
                 headTracker.headTrackingEnabled = cfg.headTrackingEnabled
                 headTracker.sensitivity = cfg.gyroSensitivity
                 cinemaPlayerController.setVolume(cfg.audioVolume)
@@ -616,7 +616,6 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
         handTrackingEngine.release()
         cinemaPlayerController.release()
         browserSession.destroy()
-        youtubeSession.destroy()
         translateSession.destroy()
         headTracker.stop()
     }

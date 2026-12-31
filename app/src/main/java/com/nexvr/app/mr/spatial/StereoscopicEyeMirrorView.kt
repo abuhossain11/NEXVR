@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewTreeObserver
 
 /**
  * Synchronized Right-Eye mirror view that draws the exact live ComposeView canvas of the
@@ -26,7 +27,9 @@ class StereoscopicEyeMirrorView(
     var sourceView: View = sourceView
         set(value) {
             if (field !== value) {
+                detachSourceObserver()
                 field = value
+                if (active) attachSourceObserver()
                 postInvalidateOnAnimation()
             }
         }
@@ -41,6 +44,11 @@ class StereoscopicEyeMirrorView(
         }
 
     private var active = false
+    private var observedSource: View? = null
+
+    private val sourceDrawListener = ViewTreeObserver.OnDrawListener {
+        if (active) postInvalidateOnAnimation()
+    }
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -50,22 +58,42 @@ class StereoscopicEyeMirrorView(
         }
     }
 
+    private fun attachSourceObserver() {
+        val target = sourceView
+        if (target.viewTreeObserver.isAlive) {
+            target.viewTreeObserver.addOnDrawListener(sourceDrawListener)
+            observedSource = target
+        }
+    }
+
+    private fun detachSourceObserver() {
+        val prev = observedSource
+        observedSource = null
+        if (prev != null && prev.viewTreeObserver.isAlive) {
+            prev.viewTreeObserver.removeOnDrawListener(sourceDrawListener)
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         active = true
+        attachSourceObserver()
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
     override fun onDetachedFromWindow() {
         active = false
+        detachSourceObserver()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val srcW = sourceView.width
-        val srcH = sourceView.height
+        val src = sourceView
+        if (src === this) return
+        val srcW = src.width
+        val srcH = src.height
         if (srcW <= 0 || srcH <= 0 || width <= 0 || height <= 0) return
 
         canvas.save()
@@ -73,7 +101,7 @@ class StereoscopicEyeMirrorView(
         val sy = height.toFloat() / srcH.toFloat()
         canvas.translate(horizontalShiftPx, 0f)
         canvas.scale(sx, sy)
-        sourceView.draw(canvas)
+        src.draw(canvas)
         canvas.restore()
     }
 }

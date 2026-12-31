@@ -164,7 +164,7 @@ class SpatialWebSession(
             (function() {
                 var el = document.activeElement;
                 if (el && el.form) { el.form.submit(); return; }
-                var btn = document.querySelector('button[type="submit"], #search-icon-legacy');
+                var btn = document.querySelector('button[type="submit"]');
                 if (btn) btn.click();
             })();
         """.trimIndent()
@@ -188,7 +188,7 @@ class SpatialWebSession(
 
 /**
  * Lightweight synchronized right-eye mirror view that draws the live primary WebView surface
- * so YouTube and Web Browser pages render simultaneously in both eyes inside a VR headset.
+ * so browser pages render simultaneously in both eyes inside a VR headset.
  */
 @SuppressLint("ViewConstructor")
 class StereoscopicMirrorWebView(

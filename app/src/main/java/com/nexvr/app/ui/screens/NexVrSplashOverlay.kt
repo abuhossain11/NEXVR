@@ -9,7 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -34,7 +36,6 @@ import com.nexvr.app.ui.components.NexVrLogoMark
 import com.nexvr.app.ui.components.NexVrWordmark
 import com.nexvr.app.ui.theme.NexBlack
 import com.nexvr.app.ui.theme.NexCyan
-import com.nexvr.app.ui.theme.NexPurple
 import com.nexvr.app.ui.theme.NexSurfaceElevated
 import com.nexvr.app.ui.theme.NexTextSecondary
 import kotlinx.coroutines.delay
@@ -42,6 +43,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun NexVrSplashOverlay(
     visible: Boolean,
+    vrModeEnabled: Boolean = true,
     onSplashFinished: () -> Unit
 ) {
     var started by remember { mutableStateOf(false) }
@@ -67,42 +69,62 @@ fun NexVrSplashOverlay(
         visible = visible,
         exit = fadeOut(animationSpec = tween(350))
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(Color(0xFF121836), NexBlack)
-                    )
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+        if (vrModeEnabled) {
+            Row(
                 modifier = Modifier
-                    .scale(scale)
-                    .alpha(alpha)
+                    .fillMaxSize()
+                    .background(NexBlack)
             ) {
-                NexVrLogoMark(size = 96.dp)
-                Spacer(modifier = Modifier.height(18.dp))
-                NexVrWordmark(fontSizeSp = 34f)
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "SPATIAL CINEMA & IMMERSIVE VR",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = NexTextSecondary,
-                    letterSpacing = 2.4.sp
-                )
-                Spacer(modifier = Modifier.height(26.dp))
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .width(140.dp)
-                        .height(3.dp),
-                    color = NexCyan,
-                    trackColor = NexSurfaceElevated
-                )
+                SplashEyeContent(scale, alpha, Modifier.weight(1f).fillMaxHeight())
+                Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(Color.Black))
+                SplashEyeContent(scale, alpha, Modifier.weight(1f).fillMaxHeight())
             }
+        } else {
+            SplashEyeContent(scale, alpha, Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
+private fun SplashEyeContent(
+    scale: Float,
+    alpha: Float,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(Color(0xFF121836), NexBlack)
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .scale(scale)
+                .alpha(alpha)
+        ) {
+            NexVrLogoMark(size = 78.dp)
+            Spacer(modifier = Modifier.height(14.dp))
+            NexVrWordmark(fontSizeSp = 28f)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "SPATIAL CINEMA & IMMERSIVE VR",
+                style = MaterialTheme.typography.labelMedium,
+                color = NexTextSecondary,
+                letterSpacing = 2.0.sp
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .width(130.dp)
+                    .height(3.dp),
+                color = NexCyan,
+                trackColor = NexSurfaceElevated
+            )
         }
     }
 }

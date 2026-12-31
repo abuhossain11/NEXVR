@@ -236,6 +236,9 @@ class CameraPassthroughRenderer(
     @Volatile
     var cameraRotationDegrees: Int = 0
 
+    @Volatile
+    var eyeWidthMm: Float = 0f
+
     private val headViewMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
     private val headWorldRotMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
 
@@ -411,14 +414,16 @@ class CameraPassthroughRenderer(
             val eyeW = (viewportWidth / 2).coerceAtLeast(1)
             val eyeH = viewportHeight
             val (sx, sy) = computeAspectScale(eyeW, eyeH)
-            // Share symmetric horizontal stereo convergence + IPD alignment with UI so background & windows fuse cleanly
-            val stereoNorm = cfg.stereoHorizontalNorm
+            // Share exact optical stereo shift with Compose UI so rear-camera background & windows fuse cleanly
+            val stereoNorm = cfg.effectiveStereoShiftNorm(eyeWidthMm)
+            val effectiveZoom = maxOf(cfg.passthroughZoom * cfg.lensOpticalScale, 0.85f)
+            val uvShift = stereoNorm * sx / effectiveZoom
 
             for (eye in 0..1) {
                 val xOrigin = if (eye == 0) 0 else eyeW
                 GLES30.glViewport(xOrigin, 0, eyeW, eyeH)
-                val shift = if (eye == 0) stereoNorm * 0.55f else -stereoNorm * 0.55f
-                val eyeOffsetX = cfg.passthroughOffsetX + (if (eye == 0) -stereoNorm * 0.55f else stereoNorm * 0.55f)
+                val shift = if (eye == 0) -stereoNorm * 0.5f else stereoNorm * 0.5f
+                val eyeOffsetX = cfg.passthroughOffsetX + (if (eye == 0) -uvShift else uvShift)
                 GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uOffset"), eyeOffsetX, cfg.passthroughOffsetY)
                 GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uAspectScale"), sx, sy)
                 GLES30.glUniform1f(
@@ -611,6 +616,10 @@ class MrPassthroughGlView(
             onProjectionUpdated = onProjectionUpdated,
             onFpsSample = onFpsSample
         )
+        val dm = context.resources.displayMetrics
+        if (dm.xdpi > 80f) {
+            renderer.eyeWidthMm = ((dm.widthPixels.coerceAtLeast(dm.heightPixels)) * 0.5f / dm.xdpi) * 25.4f
+        }
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
     }

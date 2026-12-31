@@ -41,12 +41,15 @@ class HeadAndInteractionFixesTest {
 
     @Test
     fun headTracker_landscapeUprightAndLookUpDownLeftRightAreNotInverted() {
+        // Android SensorManager returns ROW-MAJOR R (Device -> Android World).
         // Phone held upright in ROTATION_90 facing North:
-        // +X_dev -> +Z_android (Up), +Y_dev -> -X_android (West), +Z_dev -> -Y_android (South)
+        //   Col 0 (+X_dev = Up):    (0, 0, +1)
+        //   Col 1 (+Y_dev = West):  (-1, 0, 0)
+        //   Col 2 (+Z_dev = South): (0, -1, 0)
         val uprightRot90 = floatArrayOf(
-            0f, 0f, 1f, 0f,
-            -1f, 0f, 0f, 0f,
             0f, -1f, 0f, 0f,
+            0f, 0f, -1f, 0f,
+            1f, 0f, 0f, 0f,
             0f, 0f, 0f, 1f
         )
         val outUpright = FloatArray(16)
@@ -58,9 +61,9 @@ class HeadAndInteractionFixesTest {
 
         // Same upright posture in reverse landscape (ROTATION_270: +X_dev -> Down, +Y_dev -> East)
         val uprightRot270 = floatArrayOf(
+            0f, 1f, 0f, 0f,
             0f, 0f, -1f, 0f,
-            1f, 0f, 0f, 0f,
-            0f, -1f, 0f, 0f,
+            -1f, 0f, 0f, 0f,
             0f, 0f, 0f, 1f
         )
         val outRot270 = FloatArray(16)
@@ -73,8 +76,8 @@ class HeadAndInteractionFixesTest {
         // Portrait upright (ROTATION_0: +X_dev -> East, +Y_dev -> Up, +Z_dev -> South)
         val uprightRot0 = floatArrayOf(
             1f, 0f, 0f, 0f,
-            0f, 0f, 1f, 0f,
-            0f, -1f, 0f, 0f,
+            0f, 0f, -1f, 0f,
+            0f, 1f, 0f, 0f,
             0f, 0f, 0f, 1f
         )
         val outRot0 = FloatArray(16)
@@ -82,15 +85,16 @@ class HeadAndInteractionFixesTest {
         val (yawRot0, pitchRot0) = HeadTracker.extractYawPitchFromViewMatrix(outRot0)
         assertEquals(0f, yawRot0, 0.5f)
         assertEquals(0f, pitchRot0, 0.5f)
+        assertEquals(1f, outRot0[5], 0.01f)
 
-        // Look UP 30 deg in ROTATION_90 (-Z_dev moves from South toward Down => +Z_android has +sin30 forward)
+        // Look UP 30 deg in ROTATION_90 (row-major R: +X_dev=(0,-s30,c30), +Y_dev=(-1,0,0), +Z_dev=(0,-c30,-s30))
         val rad30 = (30.0 * PI / 180.0).toFloat()
         val c30 = cos(rad30)
         val s30 = sin(rad30)
         val lookUpRot90 = floatArrayOf(
-            0f, -s30, c30, 0f,
-            -1f, 0f, 0f, 0f,
-            0f, -c30, -s30, 0f,
+            0f, -1f, 0f, 0f,
+            -s30, 0f, -c30, 0f,
+            c30, 0f, -s30, 0f,
             0f, 0f, 0f, 1f
         )
         val outUp = FloatArray(16)
@@ -98,14 +102,27 @@ class HeadAndInteractionFixesTest {
         val (_, pitchUp) = HeadTracker.extractYawPitchFromViewMatrix(outUp)
         assertEquals(30f, pitchUp, 0.5f)
 
+        // Look DOWN 30 deg in ROTATION_90
+        val lookDownRot90 = floatArrayOf(
+            0f, -1f, 0f, 0f,
+            s30, 0f, -c30, 0f,
+            c30, 0f, s30, 0f,
+            0f, 0f, 0f, 1f
+        )
+        val outDown = FloatArray(16)
+        HeadTracker.computeWorldToGlHeadMatrix(lookDownRot90, Surface.ROTATION_90, outDown)
+        val (_, pitchDown) = HeadTracker.extractYawPitchFromViewMatrix(outDown)
+        assertEquals(-30f, pitchDown, 0.5f)
+
         // Look RIGHT 45 deg (yaw = +45 toward East) in ROTATION_90, and verify recenter zeroes yaw
+        //   +X_dev = (0, 0, 1), +Y_dev = (-c45, s45, 0), +Z_dev = (-s45, -c45, 0)
         val rad45 = (45.0 * PI / 180.0).toFloat()
         val c45 = cos(rad45)
         val s45 = sin(rad45)
         val lookRightRot90 = floatArrayOf(
-            0f, 0f, 1f, 0f,
-            -c45, s45, 0f, 0f,
-            -s45, -c45, 0f, 0f,
+            0f, -c45, -s45, 0f,
+            0f, s45, -c45, 0f,
+            1f, 0f, 0f, 0f,
             0f, 0f, 0f, 1f
         )
         val outRight = FloatArray(16)
@@ -151,6 +168,15 @@ class HeadAndInteractionFixesTest {
         val (cFlip, sFlip) = CameraPassthroughRenderer.computeCameraUvRotation(dummyTex, Surface.ROTATION_90, true, 0, cameraFlip180 = true)
         assertEquals(0f, cFlip, 1e-3f)
         assertEquals(1f, sFlip, 1e-3f)
+    }
+
+    @Test
+    fun stereoOptics_alignsWideScreensInwardAndRemovesYoutubeRoute() {
+        val wideShift = NexVrSettings.DEFAULT.effectiveStereoShiftNorm(eyeWidthMm = 74f)
+        val narrowShift = NexVrSettings.DEFAULT.effectiveStereoShiftNorm(eyeWidthMm = 63f)
+        assertTrue(wideShift > narrowShift)
+        assertTrue(wideShift > 0f)
+        assertFalse(VirtualAppType.entries.any { it.name == "YOUTUBE" })
     }
 
     @Test

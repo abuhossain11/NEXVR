@@ -408,14 +408,14 @@ fun SpatialVirtualKeyboardApp(
     }
     val dictionary = remember {
         listOf(
-            "youtube", "nexvr", "vr", "cinema", "video", "browser", "google", "movie",
+            "nexvr", "vr", "cinema", "video", "browser", "google", "movie",
             "search", "hello", "world", "games", "settings", "space", "zombie", "katana",
-            "watch", "open", "music", "galaxy", "sunset", "venice", "compass", "please", "thank"
+            "watch", "open", "galaxy", "sunset", "venice", "compass", "please", "thank"
         )
     }
     val suggestions = remember(currentWord, activeLang) {
         if (currentWord.isBlank()) {
-            listOf("YouTube", "Google", "VR 360", "Cinema", "Hello")
+            listOf("Google", "VR 360", "Cinema", "Games", "Hello")
         } else {
             val matches = dictionary.filter { it.startsWith(currentWord) && it != currentWord }.take(4)
             matches.ifEmpty { listOf(currentWord, "$currentWord vr", "360", "video") }

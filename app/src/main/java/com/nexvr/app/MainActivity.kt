@@ -172,10 +172,18 @@ class MainActivity : ComponentActivity() {
                 val context = LocalContext.current
                 val density = LocalDensity.current
 
+                val displayMetrics = resources.displayMetrics
+                val eyeWidthMm = if (displayMetrics.xdpi > 80f) {
+                    ((displayMetrics.widthPixels.coerceAtLeast(displayMetrics.heightPixels)) * 0.5f / displayMetrics.xdpi) * 25.4f
+                } else {
+                    0f
+                }
+
                 var showSplash by remember { mutableStateOf(true) }
                 var fps by remember { mutableIntStateOf(60) }
                 var headParallaxX by remember { mutableFloatStateOf(0f) }
                 var headParallaxY by remember { mutableFloatStateOf(0f) }
+                var activePrimaryConvPx by remember { mutableFloatStateOf(0f) }
 
                 val cameraPermLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
@@ -255,17 +263,6 @@ class MainActivity : ComponentActivity() {
                     val attrs = window.attributes
                     attrs.screenBrightness = state.settings.screenLight.coerceIn(0.35f, 1.0f)
                     window.attributes = attrs
-                }
-
-                LaunchedEffect(
-                    state.settings.vrModeEnabled,
-                    state.settings.uiConvergenceOffset,
-                    state.settings.ipdMm
-                ) {
-                    val vw = viewModel.pointerDispatcher.viewportWidthPx.coerceAtLeast(1)
-                    val stereoSign = if (state.settings.vrModeEnabled) 1f else 0f
-                    val convPx = with(density) { (state.settings.stereoHorizontalNorm * 260f * stereoSign).dp.toPx() }
-                    viewModel.currentConvergenceShiftNormX = convPx / vw.toFloat()
                 }
 
                 LaunchedEffect(state.settings.headAnchorUiEnabled, state.settings.headTrackingEnabled) {
@@ -456,10 +453,13 @@ class MainActivity : ComponentActivity() {
 
                         if (state.settings.vrModeEnabled) {
                             var cinemaEyeHostView by remember { mutableStateOf<ComposeView?>(null) }
+                            val halfWidthPx = (displayMetrics.widthPixels.coerceAtLeast(displayMetrics.heightPixels) * 0.5f).coerceAtLeast(1f)
+                            val cinemaConvPx = halfWidthPx * state.settings.effectiveStereoShiftNorm(eyeWidthMm)
                             Row(modifier = Modifier.fillMaxSize()) {
                                 CinemaPrimaryEyeHost(
                                     viewModel = viewModel,
                                     onImportLocal = { importVideoLauncher.launch(arrayOf("video/*")) },
+                                    horizontalShiftPx = cinemaConvPx,
                                     onHostViewReady = { cinemaEyeHostView = it },
                                     modifier = Modifier
                                         .weight(1f)
@@ -481,11 +481,11 @@ class MainActivity : ComponentActivity() {
                                     cinemaEyeHostView?.let { host ->
                                         AndroidView(
                                             factory = { ctx ->
-                                                StereoscopicEyeMirrorView(ctx, host, 0f)
+                                                StereoscopicEyeMirrorView(ctx, host, -2f * cinemaConvPx)
                                             },
                                             update = { mirror ->
                                                 mirror.sourceView = host
-                                                mirror.horizontalShiftPx = 0f
+                                                mirror.horizontalShiftPx = -2f * cinemaConvPx
                                             },
                                             modifier = Modifier.fillMaxSize()
                                         )
@@ -496,6 +496,7 @@ class MainActivity : ComponentActivity() {
                             CinemaPrimaryEyeHost(
                                 viewModel = viewModel,
                                 onImportLocal = { importVideoLauncher.launch(arrayOf("video/*")) },
+                                horizontalShiftPx = 0f,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -535,7 +536,6 @@ class MainActivity : ComponentActivity() {
 
                         if (state.settings.vrModeEnabled) {
                             var primaryEyeHostView by remember { mutableStateOf<ComposeView?>(null) }
-                            val primaryConvPx = with(density) { (state.settings.stereoHorizontalNorm * 260f).dp.toPx() }
                             Row(modifier = Modifier.fillMaxSize()) {
                                 PrimaryEyeComposeHost(
                                     viewModel = viewModel,
@@ -544,6 +544,11 @@ class MainActivity : ComponentActivity() {
                                     fps = fps,
                                     headParallaxX = headParallaxX,
                                     headParallaxY = headParallaxY,
+                                    eyeWidthMm = eyeWidthMm,
+                                    onConvergenceChanged = { convPx, normShift ->
+                                        activePrimaryConvPx = convPx
+                                        viewModel.currentConvergenceShiftNormX = normShift
+                                    },
                                     onHostViewReady = { primaryEyeHostView = it },
                                     modifier = Modifier
                                         .weight(1f)
@@ -565,11 +570,11 @@ class MainActivity : ComponentActivity() {
                                     primaryEyeHostView?.let { host ->
                                         AndroidView(
                                             factory = { ctx ->
-                                                StereoscopicEyeMirrorView(ctx, host, -2f * primaryConvPx)
+                                                StereoscopicEyeMirrorView(ctx, host, -2f * activePrimaryConvPx)
                                             },
                                             update = { mirror ->
                                                 mirror.sourceView = host
-                                                mirror.horizontalShiftPx = -2f * primaryConvPx
+                                                mirror.horizontalShiftPx = -2f * activePrimaryConvPx
                                             },
                                             modifier = Modifier.fillMaxSize()
                                         )
@@ -584,6 +589,11 @@ class MainActivity : ComponentActivity() {
                                 fps = fps,
                                 headParallaxX = headParallaxX,
                                 headParallaxY = headParallaxY,
+                                eyeWidthMm = eyeWidthMm,
+                                onConvergenceChanged = { convPx, normShift ->
+                                    activePrimaryConvPx = convPx
+                                    viewModel.currentConvergenceShiftNormX = normShift
+                                },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -609,6 +619,7 @@ class MainActivity : ComponentActivity() {
 
                     NexVrSplashOverlay(
                         visible = showSplash,
+                        vrModeEnabled = state.settings.vrModeEnabled,
                         onSplashFinished = { showSplash = false }
                     )
                 }
@@ -634,7 +645,6 @@ class MainActivity : ComponentActivity() {
         viewModel.headTracker.start()
         viewModel.refreshInstallPermission()
         viewModel.browserSession.resume()
-        viewModel.youtubeSession.resume()
         viewModel.translateSession.resume()
         passthroughGlView?.onResume()
         cinemaGlView?.onResume()
@@ -652,7 +662,6 @@ class MainActivity : ComponentActivity() {
         viewModel.headTracker.stop()
         viewModel.cinemaPlayerController.pause()
         viewModel.browserSession.pause()
-        viewModel.youtubeSession.pause()
         viewModel.translateSession.pause()
         cameraController?.stopCamera()
         passthroughGlView?.onPause()
@@ -697,6 +706,8 @@ private fun PrimaryEyeComposeHost(
     fps: Int,
     headParallaxX: Float,
     headParallaxY: Float,
+    eyeWidthMm: Float = 0f,
+    onConvergenceChanged: (convPx: Float, normShiftX: Float) -> Unit = { _, _ -> },
     onHostViewReady: (ComposeView) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -727,7 +738,6 @@ private fun PrimaryEyeComposeHost(
                             gestureState = state.gestureState,
                             appData = state.toAppData(),
                             browserSession = viewModel.browserSession,
-                            youtubeSession = viewModel.youtubeSession,
                             translateSession = viewModel.translateSession,
                             videoThumbCache = viewModel.videoThumbCache,
                             galleryScanner = viewModel.galleryScanner,
@@ -735,7 +745,9 @@ private fun PrimaryEyeComposeHost(
                             onExitApp = onExitApp,
                             fps = fps,
                             headParallaxX = headParallaxX,
-                            headParallaxY = headParallaxY
+                            headParallaxY = headParallaxY,
+                            eyeWidthMm = eyeWidthMm,
+                            onConvergenceChanged = onConvergenceChanged
                         )
                     }
                 }
@@ -749,6 +761,7 @@ private fun PrimaryEyeComposeHost(
 private fun CinemaPrimaryEyeHost(
     viewModel: MixedRealityViewModel,
     onImportLocal: () -> Unit,
+    horizontalShiftPx: Float = 0f,
     onHostViewReady: (ComposeView) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -795,7 +808,8 @@ private fun CinemaPrimaryEyeHost(
                             onRecenterHead = { viewModel.headTracker.recenter() },
                             onHideControls = { viewModel.windowManager.setCinemaControlsVisible(false) },
                             onShowControls = { viewModel.windowManager.setCinemaControlsVisible(true) },
-                            onExitCinema = { viewModel.exitCinemaMode() }
+                            onExitCinema = { viewModel.exitCinemaMode() },
+                            horizontalShiftPx = horizontalShiftPx
                         )
                     }
                 }
@@ -811,81 +825,132 @@ private fun CameraOnboardingScreen(
     onToggleVrMode: () -> Unit,
     onGrantCamera: () -> Unit
 ) {
+    if (vrModeEnabled) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(NexBlack)
+        ) {
+            CameraOnboardingCard(
+                vrModeEnabled = vrModeEnabled,
+                onToggleVrMode = onToggleVrMode,
+                onGrantCamera = onGrantCamera,
+                compactStereo = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(Color.Black)
+            )
+            CameraOnboardingCard(
+                vrModeEnabled = vrModeEnabled,
+                onToggleVrMode = onToggleVrMode,
+                onGrantCamera = onGrantCamera,
+                compactStereo = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+        }
+    } else {
+        CameraOnboardingCard(
+            vrModeEnabled = vrModeEnabled,
+            onToggleVrMode = onToggleVrMode,
+            onGrantCamera = onGrantCamera,
+            compactStereo = false,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
+private fun CameraOnboardingCard(
+    vrModeEnabled: Boolean,
+    onToggleVrMode: () -> Unit,
+    onGrantCamera: () -> Unit,
+    compactStereo: Boolean,
+    modifier: Modifier = Modifier
+) {
     Box(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = modifier
             .background(
                 Brush.radialGradient(listOf(Color(0xFF101938), NexBlack))
             )
-            .padding(24.dp),
+            .padding(if (compactStereo) 12.dp else 24.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             color = NexSurface.copy(alpha = 0.94f),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(20.dp),
             border = BorderStroke(1.dp, NexCyan.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxWidth(0.84f)
+            modifier = Modifier.fillMaxWidth(if (compactStereo) 0.94f else 0.84f)
         ) {
             Row(
-                modifier = Modifier.padding(24.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                modifier = Modifier.padding(if (compactStereo) 14.dp else 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compactStereo) 12.dp else 24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (compactStereo) 6.dp else 10.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        NexVrLogoMark(size = 42.dp)
-                        NexVrWordmark(fontSizeSp = 24f)
+                        NexVrLogoMark(size = if (compactStereo) 28.dp else 42.dp)
+                        NexVrWordmark(fontSizeSp = if (compactStereo) 18f else 24f)
                     }
                     Text(
                         text = "Camera-Based Hand-Tracking Mixed Reality",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = if (compactStereo) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
                         color = NexCyan
                     )
                     Text(
                         text = "Place your phone inside a VR headset with the rear camera open. NEXVR renders live passthrough, tracks both hands on-device, and floats spatial windows at a comfortable viewing distance.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = if (compactStereo) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                         color = NexTextSecondary
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = onGrantCamera,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = NexCyan,
                                 contentColor = NexBlack
                             ),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Enable Rear Camera & Enter VR", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (compactStereo) "Enable Camera" else "Enable Rear Camera & Enter VR", fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(
                             onClick = onToggleVrMode,
                             border = BorderStroke(1.dp, NexPurple),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(
-                                text = if (vrModeEnabled) "Start VR with Headset" else "Use Without Headset",
+                                text = if (vrModeEnabled) "VR Split" else "Mono Mode",
                                 color = NexTextPrimary
                             )
                         }
                     }
                 }
 
-                Column(
-                    modifier = Modifier.width(240.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    FeatureRow(Icons.Rounded.CameraAlt, "Rear Camera Passthrough", "Live world + 8 VR spaces")
-                    FeatureRow(Icons.Rounded.TouchApp, "2-Hand MediaPipe Tracking", "Point, pinch, scroll & resize")
-                    FeatureRow(Icons.Rounded.Sensors, "Cinema, Games & Updates", "Clean theater + GitHub auto-updates")
+                if (!compactStereo) {
+                    Column(
+                        modifier = Modifier.width(240.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FeatureRow(Icons.Rounded.CameraAlt, "Rear Camera Passthrough", "Live world + 8 VR spaces")
+                        FeatureRow(Icons.Rounded.TouchApp, "2-Hand MediaPipe Tracking", "Point, pinch, scroll & resize")
+                        FeatureRow(Icons.Rounded.Sensors, "Cinema Hall & Games", "Clean theater + GitHub auto-updates")
+                    }
                 }
             }
         }

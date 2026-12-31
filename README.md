@@ -25,7 +25,7 @@
 
 ### 1. Core Spatial UI, Glassmorphic Dock & 360° Environments
 - **Circular 360° Scene Picker:** Radial floating scene selector with 6 live OpenGL ES 3.0 360° environments (**Mountain Sunset**, **Snow Forest**, **Starry Night**, **Floating in Venice**, **Cloudy Hills**, **Mirror of the Sky**) around central **My Room** rear-camera passthrough, plus a **Start in a scene** toggle.
-- **Floating Glassmorphic Bottom Dock:** Translucent rounded dock displaying live time, `REC` recording indicator, shortcuts (**YouTube**, **Browser**, **Cinema**, **Games**, **Apps**, **More**), close button (`X`), and a bottom drag handle to reposition the dock.
+- **Floating Glassmorphic Bottom Dock:** Translucent rounded dock displaying live time, `REC` recording indicator, shortcuts (**Browser**, **Cinema**, **Games**, **Apps**, **More**), close button (`X`), and a bottom drag handle to reposition the dock.
 - **Spatial Launcher & Phone Apps Drawer:** Floating 3D grid launcher plus searchable **Phone Apps** drawer with **Pinned**, **Recent**, and **Apps from the web** tabs, per-app pin button, and close button.
 
 ### 2. Hand Tracking, Reticle & Tabbed Settings
@@ -37,13 +37,13 @@
   - **Mouse and controller**, **Lens** (IPD, convergence offset, screen-to-lens, edge straightening, 180° camera mount flip, 2-mark alignment wizard), **Battery and voice**, and **Language** (`English`, `Banglish`, `বাংলা`, `Español`, `हिन्दी`, `العربية`).
 
 ### 3. Curved Multi-Window System & Virtual Keyboard
-- **Side-by-Side Curved Windows:** Open multiple apps (such as YouTube + Browser) tiled cleanly side-by-side with 3D curved perspective.
+- **Side-by-Side Curved Windows:** Open multiple apps (such as Browser + Notes) tiled cleanly side-by-side with 3D curved perspective.
 - **Per-Window Side Controls:** Zoom In (`+`), Zoom Out (`-`), Scroll Up/Down, Drag/Move hand handle, Back (`<`), Recenter, Expand/Restore, and Close (`X`).
 - **Curved Floating Virtual Keyboard:** 3D curved QWERTY & multi-language layout with dynamic word suggestions bar, voice mic dictation button, emoji panel, backspace, shift, spacebar, and enter.
 
 ### 4. VR Cinema Mode
 - Immersive 3D auditorium with **rows of red velvet cinema seats**, warm tiered aisles, and a **domed ribbed theater ceiling**.
-- Massive **curved IMAX-style screen** for YouTube/streams and local 2D / 180° / 360° / 3D SBS / 3D Top-Bottom videos.
+- Massive **curved IMAX-style screen** in Cinema Hall for local 2D / 180° / 360° / 3D SBS / 3D Top-Bottom videos and supported online streams.
 - Floating bottom theater playback bar with progress scrubber, Play/Pause, `-10s` / `+10s` seek, volume/mute toggle, fullscreen IMAX expand, and close button.
 
 ### 5. Built-in 3D VR Games Hub

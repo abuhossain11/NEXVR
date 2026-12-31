@@ -319,7 +319,7 @@ class VrVideoRenderer(
                     GLES30.glGetUniformLocation(quadProgram, "uDistortionEnabled"),
                     if (cfg.barrelDistortionEnabled) 1f else 0f
                 )
-                val shift = if (eye == 0) ipdShiftNormalized else -ipdShiftNormalized
+                val shift = if (eye == 0) -ipdShiftNormalized else ipdShiftNormalized
                 GLES30.glUniform1f(
                     GLES30.glGetUniformLocation(quadProgram, "uLensCenterShiftX"),
                     shift

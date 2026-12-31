@@ -12,7 +12,7 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
-    <!-- Network permission for embedded Browser, YouTube & GitHub Releases auto-updater -->
+    <!-- Network permission for embedded Browser, Cinema streams & GitHub Releases auto-updater -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 

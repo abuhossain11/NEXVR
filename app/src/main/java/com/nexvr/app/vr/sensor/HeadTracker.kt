@@ -291,13 +291,12 @@ class HeadTracker(context: Context) : SensorEventListener {
             displayRotation: Int,
             outMatrix: FloatArray
         ) {
-            // 1. worldToDevice = transpose(rawDeviceToWorld)
+            // 1. worldToDevice = transpose(rawDeviceToWorld).
+            // Android SensorManager returns rawDeviceToWorld in row-major order (entry (r,c) = raw[r*4+c]).
+            // Because OpenGL matrices are column-major (entry (r,c) = m[c*4+r]), row-major R occupies the
+            // exact same indices as column-major transpose(R), i.e. w2d[c*4+r] = raw[c*4+r].
             val w2d = FloatArray(16)
-            for (r in 0..3) {
-                for (c in 0..3) {
-                    w2d[c * 4 + r] = rawDeviceToWorld[r * 4 + c]
-                }
-            }
+            rawDeviceToWorld.copyInto(w2d)
 
             // 2. glWorldToAndroidWorld = Rx(+90 deg):
             //    OpenGL +X (1,0,0) -> (1, 0, 0) East

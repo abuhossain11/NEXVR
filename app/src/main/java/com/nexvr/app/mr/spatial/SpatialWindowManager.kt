@@ -39,7 +39,6 @@ enum class VirtualAppType(
     UPDATES("Updates", "In-app GitHub Releases updater", 0.64f, 0.60f),
 
     // Dock & Media
-    YOUTUBE("YouTube", "Web video experience", 0.70f, 0.62f),
     BROWSER("Browser", "Embedded web browser", 0.70f, 0.62f),
     MEDIA_PLAYER("Media", "Local 360° / 180° / 3D videos", 0.64f, 0.60f),
     CLIPBOARD("Clipboard", "Clipboard manager", 0.58f, 0.52f),

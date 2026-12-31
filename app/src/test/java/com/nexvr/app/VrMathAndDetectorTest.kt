@@ -192,7 +192,7 @@ class VrMathAndDetectorTest {
     @Test
     fun spatialWindowManager_sideBySideTilingAndWindowControlsWork() {
         val mgr = SpatialWindowManager()
-        mgr.openApp(VirtualAppType.YOUTUBE)
+        mgr.openApp(VirtualAppType.GAMES)
         mgr.openApp(VirtualAppType.BROWSER)
         val wins = mgr.state.value.windows
         assertEquals(2, wins.size)

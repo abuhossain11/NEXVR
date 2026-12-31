@@ -218,7 +218,6 @@ fun SpatialWindowContent(
     handSnapshot: HandTrackingSnapshot,
     gestureState: GestureState,
     browserSession: SpatialWebSession,
-    youtubeSession: SpatialWebSession,
     translateSession: SpatialWebSession,
     videoThumbCache: VideoThumbnailCache,
     galleryScanner: MediaGalleryScanner,
@@ -333,15 +332,9 @@ fun SpatialWindowContent(
             onGrantInstallPermission = actions::onRequestInstallPermission,
             onLaunchInstaller = actions::onInstallDownloadedUpdate
         )
-        VirtualAppType.YOUTUBE -> SpatialWebBrowserApp(
-            session = youtubeSession,
-            isMirrorEye = isMirrorEye,
-            isYouTube = true
-        )
         VirtualAppType.BROWSER -> SpatialWebBrowserApp(
             session = browserSession,
-            isMirrorEye = isMirrorEye,
-            isYouTube = false
+            isMirrorEye = isMirrorEye
         )
         VirtualAppType.MEDIA_PLAYER -> SpatialMediaPlayerApp(
             videos = data.videos,
@@ -380,8 +373,7 @@ fun SpatialWindowContent(
 @Composable
 private fun SpatialWebBrowserApp(
     session: SpatialWebSession,
-    isMirrorEye: Boolean,
-    isYouTube: Boolean
+    isMirrorEye: Boolean
 ) {
     val webState by session.state.collectAsState()
     var urlInput by remember(webState.currentUrl) { mutableStateOf(webState.currentUrl) }
@@ -464,21 +456,12 @@ private fun SpatialWebBrowserApp(
                 .padding(horizontal = 6.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            val presets = if (isYouTube) {
-                listOf(
-                    "Home" to "https://m.youtube.com",
-                    "VR 360" to "https://m.youtube.com/results?search_query=360+vr+video",
-                    "Music" to "https://m.youtube.com/results?search_query=music",
-                    "Gaming" to "https://m.youtube.com/results?search_query=vr+gaming"
-                )
-            } else {
-                listOf(
-                    "Google" to "https://www.google.com",
-                    "YouTube" to "https://m.youtube.com",
-                    "Wikipedia" to "https://en.m.wikipedia.org",
-                    "GitHub" to "https://github.com/abuhossain11/NEXVR"
-                )
-            }
+            val presets = listOf(
+                "Google" to "https://www.google.com",
+                "Wikipedia" to "https://en.m.wikipedia.org",
+                "GitHub" to "https://github.com/abuhossain11/NEXVR",
+                "DuckDuckGo" to "https://duckduckgo.com"
+            )
             presets.forEach { (label, url) ->
                 Surface(
                     color = NexSurfaceElevated,
@@ -694,14 +677,12 @@ private fun SpatialApplicationsApp(
 
     val webApps = remember {
         listOf(
-            WebAppShortcut("web_youtube", "YouTube", "https://m.youtube.com"),
             WebAppShortcut("web_google", "Google", "https://www.google.com"),
             WebAppShortcut("web_wikipedia", "Wikipedia", "https://en.m.wikipedia.org"),
             WebAppShortcut("web_reddit", "Reddit", "https://www.reddit.com"),
             WebAppShortcut("web_github", "GitHub", "https://github.com/abuhossain11/NEXVR"),
             WebAppShortcut("web_maps", "Maps", "https://maps.google.com"),
-            WebAppShortcut("web_twitch", "Twitch", "https://m.twitch.tv"),
-            WebAppShortcut("web_music", "YouTube Music", "https://music.youtube.com")
+            WebAppShortcut("web_duckduckgo", "DuckDuckGo", "https://duckduckgo.com")
         )
     }
 

@@ -585,7 +585,7 @@ fun SpatialTutorialApp(onOpenSettings: () -> Unit) {
         )
         TutorialStepCard(
             "3. Side-by-Side Curved Windows",
-            "Open two apps (like YouTube + Browser) to tile side-by-side. Use window side buttons to Zoom, Scroll, Recenter, Expand, or Close."
+            "Open two apps (like Browser + Notes) to tile side-by-side. Use window side buttons to Zoom, Scroll, Recenter, Expand, or Close."
         )
         TutorialStepCard(
             "4. 360° Scene Picker & Cinema",

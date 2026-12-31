@@ -113,11 +113,26 @@ data class NexVrSettings(
         get() = (52.0f / screenToLensMm.coerceIn(35.0f, 80.0f)).coerceIn(0.75f, 1.35f)
 
     /**
-     * Normalized symmetric stereo horizontal alignment offset shared identically by
-     * both OpenGL passthrough eyes and floating Compose UI eyes so left/right images fuse cleanly.
+     * Normalized symmetric stereo horizontal convergence shift shared identically by
+     * OpenGL passthrough, Cinema overlay, and floating Compose UI so left/right images fuse cleanly.
      */
     val stereoHorizontalNorm: Float
         get() = (uiConvergenceOffset + ((ipdMm - 63.0f) * 0.0022f)).coerceIn(-0.12f, 0.12f)
+
+    /**
+     * Uses actual device display physical eye width ([eyeWidthMm] from DisplayMetrics.xdpi) to compute
+     * inward optical alignment when half-screen width exceeds physical [ipdMm] (~70-76mm vs 63mm),
+     * preventing wall-eyed double vision inside smartphone VR headsets.
+     */
+    fun effectiveStereoShiftNorm(eyeWidthMm: Float): Float {
+        val autoOpticalNorm = if (eyeWidthMm > 40f) {
+            val halfErrorMm = ((eyeWidthMm - ipdMm) * 0.5f) + 1.5f
+            (0.55f * (halfErrorMm / eyeWidthMm)).coerceIn(-0.045f, 0.065f)
+        } else {
+            0f
+        }
+        return (autoOpticalNorm + uiConvergenceOffset).coerceIn(-0.12f, 0.14f)
+    }
 
     companion object {
         val DEFAULT = NexVrSettings()

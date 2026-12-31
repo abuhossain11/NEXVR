@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,8 +60,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.nexvr.app.data.model.NexVrSettings
 import com.nexvr.app.data.model.StereoMode
 import com.nexvr.app.data.model.VideoItem
@@ -106,6 +109,7 @@ fun CinemaEyeOverlay(
     onHideControls: () -> Unit,
     onShowControls: () -> Unit,
     onExitCinema: () -> Unit,
+    horizontalShiftPx: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     var urlInput by remember { mutableStateOf("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4") }
@@ -119,7 +123,9 @@ fun CinemaEyeOverlay(
     }
 
     Box(
-        modifier = modifier.fillMaxSize()
+        modifier = modifier
+            .fillMaxSize()
+            .offset { IntOffset(horizontalShiftPx.roundToInt(), 0) }
     ) {
         // Buffering indicator only when actively loading
         if (playerState.isBuffering && cinema.videoItem != null && playerState.errorMessage == null) {
