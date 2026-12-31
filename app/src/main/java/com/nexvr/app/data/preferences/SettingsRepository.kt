@@ -88,6 +88,10 @@ class SettingsRepository(private val context: Context) {
         val CINEMA_SCREEN_DISTANCE = floatPreferencesKey("cinema_screen_distance")
         val CINEMA_HIDE_POINTER = booleanPreferencesKey("cinema_hide_pointer")
         val CINEMA_THEATER_LIGHTING = floatPreferencesKey("cinema_theater_lighting")
+        val SOUND_EFFECTS_ENABLED = booleanPreferencesKey("sound_effects_enabled")
+        val DEV_CONTACT_NUMBER = stringPreferencesKey("developer_contact_number")
+        val SUPPORT_CONTACT = stringPreferencesKey("support_contact")
+        val SUPPORT_INFO = stringPreferencesKey("support_info")
     }
 
     val settingsFlow: Flow<NexVrSettings> = context.settingsDataStore.data.map { prefs ->
@@ -199,7 +203,12 @@ class SettingsRepository(private val context: Context) {
                 ?: NexVrSettings.DEFAULT.cinemaScreenDistance).coerceIn(2.0f, 5.0f),
             cinemaHidePointer = prefs[Keys.CINEMA_HIDE_POINTER] ?: NexVrSettings.DEFAULT.cinemaHidePointer,
             cinemaTheaterLighting = (prefs[Keys.CINEMA_THEATER_LIGHTING]
-                ?: NexVrSettings.DEFAULT.cinemaTheaterLighting).coerceIn(0.0f, 0.8f)
+                ?: NexVrSettings.DEFAULT.cinemaTheaterLighting).coerceIn(0.0f, 0.8f),
+            soundEffectsEnabled = prefs[Keys.SOUND_EFFECTS_ENABLED]
+                ?: NexVrSettings.DEFAULT.soundEffectsEnabled,
+            developerContactNumber = prefs[Keys.DEV_CONTACT_NUMBER].orEmpty(),
+            supportContact = prefs[Keys.SUPPORT_CONTACT].orEmpty(),
+            supportInfo = prefs[Keys.SUPPORT_INFO].orEmpty()
         )
     }
 
@@ -291,6 +300,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setCinemaScreenDistance(value: Float) = update { it[Keys.CINEMA_SCREEN_DISTANCE] = value.coerceIn(2.0f, 5.0f) }
     suspend fun setCinemaHidePointer(enabled: Boolean) = update { it[Keys.CINEMA_HIDE_POINTER] = enabled }
     suspend fun setCinemaTheaterLighting(value: Float) = update { it[Keys.CINEMA_THEATER_LIGHTING] = value.coerceIn(0.0f, 0.8f) }
+    suspend fun setSoundEffectsEnabled(enabled: Boolean) = update { it[Keys.SOUND_EFFECTS_ENABLED] = enabled }
+    suspend fun setDeveloperPlaceholders(contactNumber: String, supportContact: String, supportInfo: String) = update {
+        it[Keys.DEV_CONTACT_NUMBER] = contactNumber.trim()
+        it[Keys.SUPPORT_CONTACT] = supportContact.trim()
+        it[Keys.SUPPORT_INFO] = supportInfo.trim()
+    }
 
     suspend fun resetToDefaults() {
         context.settingsDataStore.edit { it.clear() }

@@ -1,4 +1,4 @@
-# NexVR — Spatial Mixed Reality, Cinema & VR Games for Android
+# NexVR — Smartphone VR Gaming Platform
 
 [![GitHub Repo](https://img.shields.io/badge/GitHub-abuhossain11%2FNEXVR-00D4FF?logo=github)](https://github.com/abuhossain11/NEXVR)
 [![Latest Release](https://img.shields.io/github/v/release/abuhossain11/NEXVR?include_prereleases&color=7C3AED&label=Latest%20Release)](https://github.com/abuhossain11/NEXVR/releases/latest)
@@ -13,66 +13,28 @@
 | **APK Direct Download** | [https://github.com/abuhossain11/NEXVR/releases/latest/download/NEXVR-release.apk](https://github.com/abuhossain11/NEXVR/releases/latest/download/NEXVR-release.apk) |
 | **Update API Endpoint** | [https://api.github.com/repos/abuhossain11/NEXVR/releases/latest](https://api.github.com/repos/abuhossain11/NEXVR/releases/latest) |
 
-> Central update endpoints and developer constants are managed cleanly inside [`ApiConfig.kt`](app/src/main/java/com/nexvr/app/config/ApiConfig.kt).
+---
+
+**NexVR** is an Android smartphone-based **VR Gaming Platform** built with **Kotlin**, **Jetpack Compose**, **OpenGL ES 3.0**, **CameraX**, and **MediaPipe Hand Landmarker** so players can insert their phone into a compatible VR headset and play VR games using rear-camera hand tracking — with **no external Bluetooth VR controller required**.
 
 ---
 
-**NexVR** is a standalone Android smartphone Mixed Reality launcher, hand-tracked spatial desktop, 3D movie theater cinema, and VR arcade built in **Kotlin**, **Jetpack Compose**, **OpenGL ES 3.0**, **CameraX**, **MediaPipe Hand Landmarker**, and **Media3 ExoPlayer**.
+## Playable VR Games (Initial Library)
+
+1. **VR Fruit Katana:** Slice 3D flying fruits with tracked hand katana trails, build multi-fruit combos, avoid bombs, hear procedural slice/buzz SFX, and compete across Easy / Medium / Hard speeds.
+2. **VR Zombie Defense:** Arcade non-graphic cartoon zombie wave defense with virtual wrist blaster aiming (`Point`), firing (`Pinch` / `Fist` / Volume fallback), headshots, health, ammo & reload.
+3. **VR Football:** 3D stadium penalty shootout against an animated goalkeeper with `Point` aiming, `Pinch` or upward hand-flick shooting, curve, woodwork hits, streaks, and 3 difficulty levels.
+4. **VR Cricket:** 3D stadium cricket pitch with bowler deliveries (fast, swing, spin, bouncer), virtual bat tracking, real timing/direction run scoring (`1..6` runs or Bowled!), scoreboard, and 3 difficulty levels.
 
 ---
 
-## Features
+## Core Architecture
 
-### 1. Core Spatial UI, Glassmorphic Dock & 360° Environments
-- **Circular 360° Scene Picker:** Radial floating scene selector with 6 live OpenGL ES 3.0 360° environments (**Mountain Sunset**, **Snow Forest**, **Starry Night**, **Floating in Venice**, **Cloudy Hills**, **Mirror of the Sky**) around central **My Room** rear-camera passthrough, plus a **Start in a scene** toggle.
-- **Floating Glassmorphic Bottom Dock:** Translucent rounded dock displaying live time, `REC` recording indicator, shortcuts (**Browser**, **Cinema**, **Games**, **Apps**, **More**), close button (`X`), and a bottom drag handle to reposition the dock.
-- **Spatial Launcher & Phone Apps Drawer:** Floating 3D grid launcher plus searchable **Phone Apps** drawer with **Pinned**, **Recent**, and **Apps from the web** tabs, per-app pin button, and close button.
+- **Unified Stereoscopic Rendering:** Left Eye renders the active UI/game state once while `StereoscopicEyeMirrorView` mirrors the live frame symmetrically to the Right Eye with `DisplayMetrics.xdpi`-calibrated optical IPD convergence — eliminating split-screen divergence and duplicate interfaces.
+- **Rear-Camera Hand Tracking & Shared Game Input:** Single `CameraPassthroughController` + `HandTrackingEngine` (`MediaPipe Hand Landmarker`, CPU-first with GPU fallback) + `GestureProcessor` (`Pointing`, `Pinch`, `Open Hand`, `Fist`, hand velocity) feeding `VrGameInputController` across all 4 games, with synchronized Gaze Reticle & Volume/Controller button fallback.
+- **5-Section Interface:** **Home / Games Library**, **VR Settings**, **Hand Tracking Calibration**, **About / Developer**, and **Exit**.
 
-### 2. Hand Tracking, Reticle & Tabbed Settings
-- **3D Hand Tracking & Fallback Interaction:** Real-time camera-based two-hand MediaPipe Hand Landmarker tracking (index tip `#8` cursor + thumb `#4`/index `#8` pinch click with anti-accidental open-hand guard), paired with a central Gaze Reticle and intentional **Volume Up / DPAD / Game Controller A** click fallback (auto dwell timer disabled by default to prevent unintended menu activations).
-- **Synchronized Stereoscopic Mirror Display:** Both Left and Right eye viewports render from a single unified spatial Compose UI tree with hardware stereo horizontal convergence and lens distortion alignment so menus, tabs, games, and windows stay 100% synchronized without double vision or split-screen divergence.
-- **Settings Tabs:**
-  - **Screen and look:** *Screen light*, *Text sharpness*, *Soften the screen's pixels*, **Liquid glass** toggle, *Start in a scene*, Window Distance & Curve, Headset / Mono mode.
-  - **Hand and click:** *Point with hand*, *Flashlight on* (real CameraX torch), *Gaze reticle visible*, *Auto dwell click when looking*, *Click with volume button*, *Open palm shows menu*, *Show real hand*.
-  - **Mouse and controller**, **Lens** (IPD, convergence offset, screen-to-lens, edge straightening, 180° camera mount flip, 2-mark alignment wizard), **Battery and voice**, and **Language** (`English`, `Banglish`, `বাংলা`, `Español`, `हिन्दी`, `العربية`).
-
-### 3. Curved Multi-Window System & Virtual Keyboard
-- **Side-by-Side Curved Windows:** Open multiple apps (such as Browser + Notes) tiled cleanly side-by-side with 3D curved perspective.
-- **Per-Window Side Controls:** Zoom In (`+`), Zoom Out (`-`), Scroll Up/Down, Drag/Move hand handle, Back (`<`), Recenter, Expand/Restore, and Close (`X`).
-- **Curved Floating Virtual Keyboard:** 3D curved QWERTY & multi-language layout with dynamic word suggestions bar, voice mic dictation button, emoji panel, backspace, shift, spacebar, and enter.
-
-### 4. VR Cinema Mode
-- Immersive 3D auditorium with **rows of red velvet cinema seats**, warm tiered aisles, and a **domed ribbed theater ceiling**.
-- Massive **curved IMAX-style screen** in Cinema Hall for local 2D / 180° / 360° / 3D SBS / 3D Top-Bottom videos and supported online streams.
-- Floating bottom theater playback bar with progress scrubber, Play/Pause, `-10s` / `+10s` seek, volume/mute toggle, fullscreen IMAX expand, and close button.
-
-### 5. Built-in 3D VR Games Hub
-1. **Zombie Survival VR:** Approaching 3D zombie waves with headshots, health HUD, ammo & reload, wave scaling, hit effects, and pause/restart overlay.
-2. **Katana Block Slicer (Blade Rush):** Sunset lake with floating sky lanterns, water ripples, 3 difficulties (*River*, *Lanterns*, *Storm*), directional slice blocks, katana slash trails, combo multiplier, and star ratings.
-3. **VR Space Target Shooter:** 360° starfield space combat against asteroids and enemy drones with laser beams, explosion particles, shield bar, and combo scoring.
-
-### 6. Extra Utility & Self-Updater
-- **Compass & GPS Widget:** Real magnetometer/rotation-vector 360° compass dial plus live Android GPS coordinates & altitude.
-- **In-App GitHub Releases Updater:** Downloads releases, verifies SHA-256 checksums, and preserves app data across updates.
-
----
-
-## Installation Guide
-
-1. Download the latest verified APK (`NEXVR-release.apk`) from the [Releases Page](https://github.com/abuhossain11/NEXVR/releases/latest).
-2. Enable **Install unknown apps** when prompted by Android and install the APK.
-3. Grant **Camera** permission to enable live rear-camera passthrough and on-device hand tracking (or toggle **Start in a scene** for 360° virtual worlds).
-4. Place your phone inside a smartphone VR headset, or tap **Use Without Headset** for single-screen spatial mode.
-5. Future updates can be installed directly inside **NexVR → Settings / Menu → Updates**.
-
----
-
-## Build From Source
-
-```bash
-gradle testDebugUnitTest --no-daemon
-gradle assembleRelease assembleDebug --no-daemon
-```
+> **Headset Hardware Requirement:** Because hand tracking uses your smartphone's rear camera, ensure your VR headset's front camera flap/window is open so the rear lens has an unobstructed view of your hands.
 
 ---
 
@@ -82,3 +44,4 @@ gradle assembleRelease assembleDebug --no-daemon
 - **AI Development Assistance:**
   - Antigravity
   - ChatGPT
+- **Developer Contact / Support:** Editable inside **About / Developer** in the app (no hardcoded phone/email placeholders).

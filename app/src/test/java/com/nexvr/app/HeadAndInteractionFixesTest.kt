@@ -9,8 +9,8 @@ import com.nexvr.app.mr.hand.HandGestureType
 import com.nexvr.app.mr.hand.HandLandmarkPoint
 import com.nexvr.app.mr.hand.HandSide
 import com.nexvr.app.mr.hand.HandTrackingSnapshot
-import com.nexvr.app.mr.spatial.SpatialWindowManager
-import com.nexvr.app.mr.spatial.VirtualAppType
+import com.nexvr.app.vr.game.VrGameId
+import com.nexvr.app.vr.input.VrGameInputController
 import com.nexvr.app.vr.sensor.HeadTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -171,12 +171,12 @@ class HeadAndInteractionFixesTest {
     }
 
     @Test
-    fun stereoOptics_alignsWideScreensInwardAndRemovesYoutubeRoute() {
+    fun stereoOptics_alignsWideScreensInwardAndHasFourPlatformGames() {
         val wideShift = NexVrSettings.DEFAULT.effectiveStereoShiftNorm(eyeWidthMm = 74f)
         val narrowShift = NexVrSettings.DEFAULT.effectiveStereoShiftNorm(eyeWidthMm = 63f)
         assertTrue(wideShift > narrowShift)
         assertTrue(wideShift > 0f)
-        assertFalse(VirtualAppType.entries.any { it.name == "YOUTUBE" })
+        assertEquals(4, VrGameId.entries.size)
     }
 
     @Test
@@ -285,22 +285,24 @@ class HeadAndInteractionFixesTest {
     }
 
     @Test
-    fun spatialWindowManager_navigatesBackToParentWindowAndHandlesSystemBack() {
-        val mgr = SpatialWindowManager()
-        mgr.openApp(VirtualAppType.SETTINGS)
-        mgr.openApp(VirtualAppType.TUTORIAL, fromParent = VirtualAppType.SETTINGS)
+    fun gameInputController_bridgesCameraHandsAndGazeFallbackUniformly() {
+        val ctrl = VrGameInputController()
+        val processor = GestureProcessor()
+        val cfg = GestureConfig(pointerSmoothing = 1.0f, gazeFallbackEnabled = true)
 
-        val tutorialWin = mgr.state.value.windows.first { it.appType == VirtualAppType.TUTORIAL }
-        assertEquals(VirtualAppType.SETTINGS, tutorialWin.parentAppType)
+        val hand = fakeHand(HandSide.RIGHT, 0.30f, 0.50f, pinching = true)
+        val gHand = processor.process(HandTrackingSnapshot(rightHand = hand), 1000L, cfg)
+        val stateHand = ctrl.buildInputState(HandTrackingSnapshot(rightHand = hand), gHand, headYawDeg = 12f, headPitchDeg = -4f)
+        assertTrue(stateHand.usingCameraHands)
+        assertTrue(stateHand.triggerJustPressed)
+        assertEquals(12f, stateHand.headYawDeg, 1e-3f)
 
-        mgr.navigateBack(tutorialWin.id)
-        assertEquals(1, mgr.state.value.windows.size)
-        assertEquals(VirtualAppType.SETTINGS, mgr.state.value.windows.first().appType)
-
-        // System back closes active window, returning true; when empty, returns false
-        assertTrue(mgr.handleSystemBack())
-        assertTrue(mgr.state.value.windows.isEmpty())
-        assertFalse(mgr.handleSystemBack())
+        val emptySnap = HandTrackingSnapshot(isAvailable = false)
+        val gGaze = processor.process(emptySnap, 1100L, cfg, hasGazeTarget = true)
+        val stateGaze = ctrl.buildInputState(emptySnap, gGaze, headYawDeg = 0f, headPitchDeg = 0f)
+        assertFalse(stateGaze.usingCameraHands)
+        assertEquals(HandGestureType.GAZE_RETICLE, stateGaze.activeGesture)
+        assertFalse(stateGaze.triggerJustPressed)
     }
 
     @Test

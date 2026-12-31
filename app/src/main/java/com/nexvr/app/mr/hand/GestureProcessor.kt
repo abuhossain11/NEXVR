@@ -39,6 +39,9 @@ class GestureProcessor {
 
     private var openPalmStartMs = 0L
     private var openPalmCooldownUntilMs = 0L
+    private var prevFrameX = 0.5f
+    private var prevFrameY = 0.5f
+    private var prevFrameTimestampMs = 0L
 
     private var prevTwoHandDistance = 0f
     private var prevTwoHandMidX = 0.5f
@@ -62,6 +65,7 @@ class GestureProcessor {
         twoHandWasActive = false
         gazeDwellStartMs = 0L
         externalClickPending = false
+        prevFrameTimestampMs = 0L
     }
 
     /** Queues an intentional click from hardware button (Volume / Controller / Enter) in Gaze mode. */
@@ -292,10 +296,23 @@ class GestureProcessor {
 
         val gesture = when {
             nextPinching -> HandGestureType.PINCHING
+            dominant.isFist -> HandGestureType.FIST
             dominant.isOpenPalm -> HandGestureType.OPEN_PALM
             dominant.isPointing -> HandGestureType.POINTING
             else -> HandGestureType.POINTING
         }
+
+        val dtSec = if (prevFrameTimestampMs in 1 until timestampMs) {
+            ((timestampMs - prevFrameTimestampMs) * 0.001f).coerceIn(0.008f, 0.12f)
+        } else {
+            0.033f
+        }
+        val velX = if (prevFrameTimestampMs > 0L) (smoothedX - prevFrameX) / dtSec else 0f
+        val velY = if (prevFrameTimestampMs > 0L) (smoothedY - prevFrameY) / dtSec else 0f
+        val speed = hypot(velX, velY)
+        prevFrameX = smoothedX
+        prevFrameY = smoothedY
+        prevFrameTimestampMs = timestampMs
 
         return GestureState(
             pointerX = smoothedX,
@@ -308,6 +325,9 @@ class GestureProcessor {
             pinchJustReleased = pinchReleased,
             dragDeltaX = dragDx,
             dragDeltaY = dragDy,
+            velocityX = velX,
+            velocityY = velY,
+            speedPerSec = speed,
             openPalmMenuTriggered = openPalmTriggered,
             openPalmProgress = openPalmProgress
         )
@@ -352,9 +372,11 @@ class GestureProcessor {
             val ringExt = dist(wrist, ringTip) > dist(wrist, ringPip) * 1.08f
             val pinkyExt = dist(wrist, pinkyTip) > dist(wrist, pinkyPip) * 1.08f
 
+            val allFourCurled = !indexExt && !middleExt && !ringExt && !pinkyExt
             val isPinching = pinchRatio < pinchThreshold
+            val isFist = allFourCurled && !isPinching && dist(wrist, middleTip) <= dist(wrist, middlePip) * 1.05f
             val isOpenPalm = indexExt && middleExt && ringExt && pinkyExt && pinchRatio > pinchThreshold
-            val isPointing = indexExt && !middleExt && !ringExt
+            val isPointing = indexExt && !middleExt && !ringExt && !isPinching
 
             val palmCenter = HandLandmarkPoint(
                 x = (wrist.x + landmarks[5].x + middleMcp.x + landmarks[17].x) * 0.25f,
@@ -377,6 +399,7 @@ class GestureProcessor {
                 isPinching = isPinching,
                 isOpenPalm = isOpenPalm,
                 isPointing = isPointing,
+                isFist = isFist,
                 orientationDegrees = angleDeg
             )
         }

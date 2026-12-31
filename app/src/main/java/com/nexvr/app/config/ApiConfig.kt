@@ -19,6 +19,11 @@ object ApiConfig {
     const val DEVELOPER_NAME = "Abu Hossain Mahi"
     const val AI_ASSISTANCE = "Antigravity, ChatGPT"
 
+    // Editable placeholder defaults (no hardcoded phone/email details)
+    const val PLACEHOLDER_DEVELOPER_CONTACT = ""
+    const val PLACEHOLDER_SUPPORT_CONTACT = ""
+    const val PLACEHOLDER_SUPPORT_INFO = ""
+
     /** Minimum automatic launch-check interval (6 hours) to avoid polling GitHub continuously. */
     const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
 }

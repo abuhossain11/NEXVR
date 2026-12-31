@@ -10,6 +10,7 @@ enum class HandGestureType {
     POINTING,
     PINCHING,
     OPEN_PALM,
+    FIST,
     TWO_HAND_RESIZE,
     GAZE_RETICLE
 }
@@ -34,6 +35,7 @@ data class TrackedHand(
     val isPinching: Boolean,
     val isOpenPalm: Boolean,
     val isPointing: Boolean,
+    val isFist: Boolean = false,
     val orientationDegrees: Float
 )
 
@@ -60,6 +62,9 @@ data class GestureState(
     val pinchJustReleased: Boolean = false,
     val dragDeltaX: Float = 0f,
     val dragDeltaY: Float = 0f,
+    val velocityX: Float = 0f,
+    val velocityY: Float = 0f,
+    val speedPerSec: Float = 0f,
     val openPalmMenuTriggered: Boolean = false,
     val openPalmProgress: Float = 0f,
     val gazeActive: Boolean = false,

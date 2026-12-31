@@ -90,11 +90,15 @@ data class NexVrSettings(
     val gazeDwellMs: Long = 1150L,
     val volumeButtonClickEnabled: Boolean = true,
     val twoHandResizeEnabled: Boolean = true,
-    // Cinema Mode Settings
+    // Cinema Mode & Developer Editable Placeholders
     val cinemaScreenSize: Float = 1.0f,
     val cinemaScreenDistance: Float = 3.6f,
     val cinemaHidePointer: Boolean = true,
-    val cinemaTheaterLighting: Float = 0.25f
+    val cinemaTheaterLighting: Float = 0.25f,
+    val soundEffectsEnabled: Boolean = true,
+    val developerContactNumber: String = "",
+    val supportContact: String = "",
+    val supportInfo: String = ""
 ) {
     /**
      * Maps viewing distance (1.2m..3.2m) + user scale into a comfortable recessed scale so

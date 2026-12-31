@@ -10,11 +10,14 @@ import com.nexvr.app.mr.hand.HandGestureType
 import com.nexvr.app.mr.hand.HandLandmarkPoint
 import com.nexvr.app.mr.hand.HandSide
 import com.nexvr.app.mr.hand.HandTrackingSnapshot
-import com.nexvr.app.mr.spatial.SpatialWindowManager
-import com.nexvr.app.mr.spatial.VirtualAppType
+import com.nexvr.app.vr.game.VrDifficulty
+import com.nexvr.app.vr.game.VrGameId
+import com.nexvr.app.vr.game.VrGameManager
+import com.nexvr.app.vr.game.VrPlatformSection
 import com.nexvr.app.vr.math.VrMath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.sqrt
@@ -99,14 +102,12 @@ class VrMathAndDetectorTest {
         val processor = GestureProcessor()
         val cfg = GestureConfig(pointerSmoothing = 1.0f, pinchEnterRatio = 0.36f, openPalmHoldMs = 400L)
 
-        // Frame 1: Right hand pinching at (0.40, 0.50)
         val pinchRight1 = fakeHand(HandSide.RIGHT, indexX = 0.40f, indexY = 0.50f, pinching = true)
         val s1 = processor.process(HandTrackingSnapshot(rightHand = pinchRight1), 1000L, cfg)
         assertTrue(s1.pinchJustStarted)
         assertTrue(s1.isPinching)
         assertEquals(HandGestureType.PINCHING, s1.activeGesture)
 
-        // Frame 2: Drag right hand to (0.48, 0.55) with max clamped EMA alpha (0.85)
         val pinchRight2 = fakeHand(HandSide.RIGHT, indexX = 0.48f, indexY = 0.55f, pinching = true)
         val s2 = processor.process(HandTrackingSnapshot(rightHand = pinchRight2), 1050L, cfg)
         assertFalse(s2.pinchJustStarted)
@@ -114,7 +115,6 @@ class VrMathAndDetectorTest {
         assertEquals(0.08f * 0.85f, s2.dragDeltaX, 1e-3f)
         assertEquals(0.05f * 0.85f, s2.dragDeltaY, 1e-3f)
 
-        // Two-hand pinch resize: spread apart
         val left1 = fakeHand(HandSide.LEFT, indexX = 0.40f, indexY = 0.50f, pinching = true)
         val right1 = fakeHand(HandSide.RIGHT, indexX = 0.60f, indexY = 0.50f, pinching = true)
         val t1 = processor.process(HandTrackingSnapshot(leftHand = left1, rightHand = right1), 1100L, cfg)
@@ -129,90 +129,46 @@ class VrMathAndDetectorTest {
     }
 
     @Test
-    fun gestureProcessor_triggersOpenPalmMenuAfterDwell() {
+    fun gestureProcessor_detectsFistAndVelocityForVrGames() {
         val processor = GestureProcessor()
-        val cfg = GestureConfig(openPalmHoldMs = 400L)
-        val openPalm = fakeHand(HandSide.LEFT, indexX = 0.5f, indexY = 0.5f, pinching = false, openPalm = true)
+        val cfg = GestureConfig(pointerSmoothing = 1.0f, pinchEnterRatio = 0.36f)
+        val fist = fakeHand(HandSide.RIGHT, indexX = 0.35f, indexY = 0.50f, pinching = false, openPalm = false, fist = true)
+        val r1 = processor.process(HandTrackingSnapshot(rightHand = fist), 1000L, cfg)
+        assertEquals(HandGestureType.FIST, r1.activeGesture)
+        assertFalse(r1.isPinching)
 
-        val g1 = processor.process(HandTrackingSnapshot(leftHand = openPalm), 1000L, cfg)
-        assertFalse(g1.openPalmMenuTriggered)
-        assertEquals(0f, g1.openPalmProgress, 1e-3f)
-
-        val g2 = processor.process(HandTrackingSnapshot(leftHand = openPalm), 1250L, cfg)
-        assertFalse(g2.openPalmMenuTriggered)
-        assertTrue(g2.openPalmProgress > 0.5f)
-
-        val g3 = processor.process(HandTrackingSnapshot(leftHand = openPalm), 1450L, cfg)
-        assertTrue(g3.openPalmMenuTriggered)
+        val fistMoved = fakeHand(HandSide.RIGHT, indexX = 0.55f, indexY = 0.50f, pinching = false, openPalm = false, fist = true)
+        val r2 = processor.process(HandTrackingSnapshot(rightHand = fistMoved), 1050L, cfg)
+        assertTrue(r2.speedPerSec > 1.0f)
     }
 
     @Test
-    fun spatialWindowManager_opensMovesResizesAndClosesWindows() {
-        val mgr = SpatialWindowManager()
-        mgr.openApp(VirtualAppType.BROWSER)
-        assertEquals(1, mgr.state.value.windows.size)
-        val win = mgr.state.value.windows.first()
-        val origX = win.x
-        val origW = win.width
+    fun vrGameManager_launchesLoadsAndReturnsToFourGameLibrary() {
+        val mgr = VrGameManager()
+        assertEquals(VrPlatformSection.GAME_LIBRARY, mgr.state.value.activeSection)
+        assertNull(mgr.state.value.activeGame)
+        assertEquals(4, VrGameId.entries.size)
 
-        mgr.moveWindowBy(win.id, 0.05f, 0.02f)
-        assertEquals(origX + 0.05f, mgr.state.value.windows.first().x, 1e-4f)
+        mgr.startLoadingGame(VrGameId.FRUIT_KATANA)
+        assertEquals(VrGameId.FRUIT_KATANA, mgr.state.value.loadingGame)
+        mgr.finishLoadingAndEnterGame(VrGameId.FRUIT_KATANA)
+        assertEquals(VrGameId.FRUIT_KATANA, mgr.state.value.activeGame)
+        assertNull(mgr.state.value.loadingGame)
 
-        mgr.resizeWindowBy(win.id, 0.04f, 0.04f)
-        assertEquals(origW + 0.04f, mgr.state.value.windows.first().width, 1e-4f)
+        mgr.setDifficulty(VrGameId.VR_CRICKET, VrDifficulty.HARD)
+        assertEquals(VrDifficulty.HARD, mgr.state.value.difficultyByGame[VrGameId.VR_CRICKET])
 
-        mgr.closeWindow(win.id)
-        assertTrue(mgr.state.value.windows.isEmpty())
-
-        mgr.enterCinemaMode()
-        assertTrue(mgr.state.value.cinema.active)
-        assertTrue(mgr.state.value.cinema.controlsVisible)
-        mgr.setCinemaControlsVisible(false)
-        assertFalse(mgr.state.value.cinema.controlsVisible)
-        mgr.exitCinemaMode()
-        assertFalse(mgr.state.value.cinema.active)
+        assertTrue(mgr.handleSystemBack())
+        assertNull(mgr.state.value.activeGame)
+        mgr.selectSection(VrPlatformSection.HAND_CALIBRATION)
+        assertEquals(VrPlatformSection.HAND_CALIBRATION, mgr.state.value.activeSection)
+        assertTrue(mgr.handleSystemBack())
+        assertEquals(VrPlatformSection.GAME_LIBRARY, mgr.state.value.activeSection)
+        assertFalse(mgr.handleSystemBack())
     }
 
     @Test
-    fun windowDistanceSettings_scaleComfortably() {
-        val near = NexVrSettings(windowDistanceMeters = 1.1f, windowScale = 1.0f)
-        val defaultCfg = NexVrSettings.DEFAULT
-        val far = NexVrSettings(windowDistanceMeters = 3.0f, windowScale = 0.8f)
-
-        assertTrue(near.effectiveUiScale > defaultCfg.effectiveUiScale)
-        assertTrue(defaultCfg.effectiveUiScale > far.effectiveUiScale)
-        assertTrue(defaultCfg.effectiveUiScale < 0.85f)
-
-        val mgr = SpatialWindowManager()
-        val (sx, sy) = mgr.eyeToSpatialPlane(0.5f, 0.5f, defaultCfg.effectiveUiScale)
-        assertEquals(0.5f, sx, 1e-4f)
-        assertEquals(0.5f, sy, 1e-4f)
-    }
-
-    @Test
-    fun spatialWindowManager_sideBySideTilingAndWindowControlsWork() {
-        val mgr = SpatialWindowManager()
-        mgr.openApp(VirtualAppType.GAMES)
-        mgr.openApp(VirtualAppType.BROWSER)
-        val wins = mgr.state.value.windows
-        assertEquals(2, wins.size)
-        val left = wins[0]
-        val right = wins[1]
-        assertTrue(left.x < right.x)
-        assertTrue(left.x + left.width <= right.x + 0.01f)
-
-        mgr.zoomWindowBy(right.id, 0.15f)
-        val zoomed = mgr.state.value.windows.first { it.id == right.id }
-        assertTrue(zoomed.contentZoom > 1.0f)
-
-        mgr.toggleExpandWindow(right.id)
-        val expanded = mgr.state.value.windows.first { it.id == right.id }
-        assertTrue(expanded.isExpanded)
-        assertTrue(expanded.width >= 0.85f)
-    }
-
-    @Test
-    fun vrMath_theaterSeatsMeshHasValidGeometry() {
+    fun theaterSeatsMesh_hasValidGeometry() {
         val seats = VrMath.createTheaterSeatsMesh()
         assertTrue(seats.vertexCount > 60)
         assertTrue(seats.indexCount > 90)
@@ -223,28 +179,27 @@ class VrMathAndDetectorTest {
         indexX: Float,
         indexY: Float,
         pinching: Boolean,
-        openPalm: Boolean = false
+        openPalm: Boolean = false,
+        fist: Boolean = false
     ): com.nexvr.app.mr.hand.TrackedHand {
         val pts = MutableList(21) { HandLandmarkPoint(indexX, indexY) }
-        pts[0] = HandLandmarkPoint(indexX, indexY + 0.20f) // wrist
+        pts[0] = HandLandmarkPoint(indexX, indexY + 0.20f)
         pts[5] = HandLandmarkPoint(indexX - 0.02f, indexY + 0.10f)
-        pts[9] = HandLandmarkPoint(indexX, indexY + 0.10f) // middle MCP (scale = 0.10)
+        pts[9] = HandLandmarkPoint(indexX, indexY + 0.10f)
         pts[17] = HandLandmarkPoint(indexX + 0.04f, indexY + 0.10f)
-        pts[8] = HandLandmarkPoint(indexX, indexY) // index tip
+        pts[8] = if (fist) HandLandmarkPoint(indexX, indexY + 0.08f) else HandLandmarkPoint(indexX, indexY)
         pts[4] = if (pinching) {
             HandLandmarkPoint(indexX + 0.01f, indexY + 0.01f)
         } else {
             HandLandmarkPoint(indexX - 0.09f, indexY + 0.06f)
         }
-        if (openPalm) {
-            pts[6] = HandLandmarkPoint(indexX, indexY + 0.06f)
-            pts[10] = HandLandmarkPoint(indexX + 0.02f, indexY + 0.06f)
-            pts[12] = HandLandmarkPoint(indexX + 0.02f, indexY)
-            pts[14] = HandLandmarkPoint(indexX + 0.04f, indexY + 0.06f)
-            pts[16] = HandLandmarkPoint(indexX + 0.04f, indexY)
-            pts[18] = HandLandmarkPoint(indexX + 0.06f, indexY + 0.06f)
-            pts[20] = HandLandmarkPoint(indexX + 0.06f, indexY)
-        }
+        pts[6] = HandLandmarkPoint(indexX, indexY + 0.06f)
+        pts[10] = HandLandmarkPoint(indexX + 0.02f, indexY + 0.06f)
+        pts[12] = HandLandmarkPoint(indexX + 0.02f, if (openPalm) indexY else indexY + 0.08f)
+        pts[14] = HandLandmarkPoint(indexX + 0.04f, indexY + 0.06f)
+        pts[16] = HandLandmarkPoint(indexX + 0.04f, if (openPalm) indexY else indexY + 0.08f)
+        pts[18] = HandLandmarkPoint(indexX + 0.06f, indexY + 0.06f)
+        pts[20] = HandLandmarkPoint(indexX + 0.06f, if (openPalm) indexY else indexY + 0.08f)
         return GestureProcessor.buildTrackedHand(side, 0.95f, pts, pinchThreshold = 0.36f)!!
     }
 }

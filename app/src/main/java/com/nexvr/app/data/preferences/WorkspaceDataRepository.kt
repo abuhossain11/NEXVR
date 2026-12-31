@@ -21,6 +21,8 @@ data class WorkspacePersistedData(
     val zombieBestScore: Int = 0,
     val katanaBestScore: Int = 0,
     val spaceBestScore: Int = 0,
+    val footballBestScore: Int = 0,
+    val cricketBestScore: Int = 0,
     val pinnedAppIds: Set<String> = emptySet(),
     val recentAppIds: List<String> = emptyList()
 )
@@ -35,6 +37,8 @@ class WorkspaceDataRepository(private val context: Context) {
         val ZOMBIE_BEST = intPreferencesKey("zombie_survival_best")
         val KATANA_BEST = intPreferencesKey("katana_slicer_best")
         val SPACE_BEST = intPreferencesKey("space_shooter_best")
+        val FOOTBALL_BEST = intPreferencesKey("football_vr_best")
+        val CRICKET_BEST = intPreferencesKey("cricket_vr_best")
         val PINNED_APPS = stringSetPreferencesKey("pinned_apps")
         val RECENT_APPS = stringPreferencesKey("recent_apps_csv")
     }
@@ -50,6 +54,8 @@ class WorkspaceDataRepository(private val context: Context) {
             zombieBestScore = prefs[Keys.ZOMBIE_BEST] ?: 0,
             katanaBestScore = prefs[Keys.KATANA_BEST] ?: 0,
             spaceBestScore = prefs[Keys.SPACE_BEST] ?: 0,
+            footballBestScore = prefs[Keys.FOOTBALL_BEST] ?: 0,
+            cricketBestScore = prefs[Keys.CRICKET_BEST] ?: 0,
             pinnedAppIds = prefs[Keys.PINNED_APPS] ?: emptySet(),
             recentAppIds = recentRaw.split('|').filter { it.isNotBlank() }
         )
@@ -68,6 +74,8 @@ class WorkspaceDataRepository(private val context: Context) {
     suspend fun saveZombieBest(score: Int) = saveMax(Keys.ZOMBIE_BEST, score)
     suspend fun saveKatanaBest(score: Int) = saveMax(Keys.KATANA_BEST, score)
     suspend fun saveSpaceBest(score: Int) = saveMax(Keys.SPACE_BEST, score)
+    suspend fun saveFootballBest(score: Int) = saveMax(Keys.FOOTBALL_BEST, score)
+    suspend fun saveCricketBest(score: Int) = saveMax(Keys.CRICKET_BEST, score)
 
     suspend fun togglePinnedApp(id: String) {
         context.workspaceDataStore.edit { prefs ->
