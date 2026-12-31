@@ -1,5 +1,8 @@
 # Phase 1 — BatashVR Reference Analysis & Architecture Mapping
 
+- **Developer:** Abu Hossain Mahi
+- **AI Development Assistance:** Antigravity, ChatGPT
+
 This document records the complete technical and visual reference analysis of **BatashVR** ([P-Tanjim/batash-vr](https://github.com/P-Tanjim/batash-vr), v0.28.6) and maps every visible interface, interaction model, and subsystem into **NEXVR**.
 
 ---

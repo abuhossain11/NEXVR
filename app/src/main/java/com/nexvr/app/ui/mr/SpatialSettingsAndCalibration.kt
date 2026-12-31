@@ -468,6 +468,8 @@ fun SpatialAboutApp(onOpenUpdates: () -> Unit) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("NEXVR v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})", fontWeight = FontWeight.Bold, color = NexTextPrimary, fontSize = 13.sp)
                 Text("Independent Mixed Reality & Spatial Cinema Launcher for Android", color = NexTextSecondary, fontSize = 11.sp)
+                Text("Developer: Abu Hossain Mahi", fontWeight = FontWeight.SemiBold, color = NexTextPrimary, fontSize = 11.sp)
+                Text("AI Development Assistance: Antigravity, ChatGPT", color = NexTextSecondary, fontSize = 10.sp)
                 Text("GitHub: ${ApiConfig.GITHUB_REPOSITORY_URL}", color = NexCyan, fontSize = 10.sp)
                 Text("Update API: ${ApiConfig.UPDATE_API_URL}", color = NexTextMuted, fontSize = 9.sp)
             }

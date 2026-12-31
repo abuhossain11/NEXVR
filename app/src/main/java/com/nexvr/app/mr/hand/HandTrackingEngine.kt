@@ -172,27 +172,48 @@ class HandTrackingEngine(context: Context) {
         }
     }
 
+    private var rowCopyScratch: ByteArray? = null
+
     private fun extractRgbaBitmap(imageProxy: ImageProxy): Bitmap? {
         val plane = imageProxy.planes.firstOrNull() ?: return null
         val width = imageProxy.width
         val height = imageProxy.height
+        if (width <= 0 || height <= 0) return null
         val rowStride = plane.rowStride
         val pixelStride = plane.pixelStride
 
-        return if (pixelStride == 4 && rowStride == width * 4) {
-            val slot = ringSlot
-            ringSlot = (ringSlot + 1) and 1
-            val bmp = bitmapRing[slot]?.takeIf { it.width == width && it.height == height }
-                ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                    bitmapRing[slot] = it
-                }
-            val buffer = plane.buffer
-            buffer.rewind()
-            bmp.copyPixelsFromBuffer(buffer)
-            bmp
-        } else {
-            imageProxy.toBitmap()
+        if (pixelStride != 4) {
+            return imageProxy.toBitmap()
         }
+
+        val slot = ringSlot
+        ringSlot = (ringSlot + 1) and 1
+        val bmp = bitmapRing[slot]?.takeIf { it.width == width && it.height == height }
+            ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                bitmapRing[slot] = it
+            }
+        val buffer = plane.buffer
+        buffer.rewind()
+
+        val packedRowBytes = width * 4
+        if (rowStride == packedRowBytes) {
+            bmp.copyPixelsFromBuffer(buffer)
+            return bmp
+        }
+
+        // Copy padded RGBA rows into tightly packed scratch array without per-frame Bitmap allocations
+        val totalPacked = packedRowBytes * height
+        val scratch = rowCopyScratch?.takeIf { it.size == totalPacked }
+            ?: ByteArray(totalPacked).also { rowCopyScratch = it }
+        val dup = buffer.duplicate()
+        for (row in 0 until height) {
+            val srcOffset = row * rowStride
+            if (srcOffset + packedRowBytes > dup.limit()) break
+            dup.position(srcOffset)
+            dup.get(scratch, row * packedRowBytes, packedRowBytes)
+        }
+        bmp.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(scratch))
+        return bmp
     }
 
     /**

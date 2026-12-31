@@ -1,6 +1,7 @@
 package com.nexvr.app.mr.spatial
 
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import com.nexvr.app.mr.hand.GestureState
@@ -43,13 +44,12 @@ class SpatialPointerDispatcher {
 
         if (consumedByWindowDrag || gesture.twoHandActive) {
             if (isTouchDown) {
-                val cancel = MotionEvent.obtain(
-                    activeDownTimeMs,
-                    now,
-                    MotionEvent.ACTION_CANCEL,
-                    downPx,
-                    downPy,
-                    0
+                val cancel = obtainTouchEvent(
+                    downTime = activeDownTimeMs,
+                    eventTime = now,
+                    action = MotionEvent.ACTION_CANCEL,
+                    x = downPx,
+                    y = downPy
                 )
                 view.dispatchTouchEvent(cancel)
                 cancel.recycle()
@@ -61,10 +61,10 @@ class SpatialPointerDispatcher {
 
         // Single-frame tap (e.g., gaze dwell or hardware button confirmation)
         if (gesture.pinchJustStarted && gesture.pinchJustReleased) {
-            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, px, py, 0)
+            val down = obtainTouchEvent(now, now, MotionEvent.ACTION_DOWN, px, py)
             view.dispatchTouchEvent(down)
             down.recycle()
-            val up = MotionEvent.obtain(now, now + 18L, MotionEvent.ACTION_UP, px, py, 0)
+            val up = obtainTouchEvent(now, now + 18L, MotionEvent.ACTION_UP, px, py)
             view.dispatchTouchEvent(up)
             up.recycle()
             isTouchDown = false
@@ -78,13 +78,12 @@ class SpatialPointerDispatcher {
             downPx = px
             downPy = py
             exceededSlop = false
-            val down = MotionEvent.obtain(
-                activeDownTimeMs,
-                now,
-                MotionEvent.ACTION_DOWN,
-                downPx,
-                downPy,
-                0
+            val down = obtainTouchEvent(
+                downTime = activeDownTimeMs,
+                eventTime = now,
+                action = MotionEvent.ACTION_DOWN,
+                x = downPx,
+                y = downPy
             )
             view.dispatchTouchEvent(down)
             down.recycle()
@@ -97,13 +96,12 @@ class SpatialPointerDispatcher {
             }
             val moveX = if (exceededSlop) px else downPx
             val moveY = if (exceededSlop) py else downPy
-            val move = MotionEvent.obtain(
-                activeDownTimeMs,
-                now,
-                MotionEvent.ACTION_MOVE,
-                moveX,
-                moveY,
-                0
+            val move = obtainTouchEvent(
+                downTime = activeDownTimeMs,
+                eventTime = now,
+                action = MotionEvent.ACTION_MOVE,
+                x = moveX,
+                y = moveY
             )
             view.dispatchTouchEvent(move)
             move.recycle()
@@ -113,19 +111,57 @@ class SpatialPointerDispatcher {
         if (isTouchDown && (gesture.pinchJustReleased || !gesture.isPinching)) {
             val upX = if (exceededSlop) px else downPx
             val upY = if (exceededSlop) py else downPy
-            val up = MotionEvent.obtain(
-                activeDownTimeMs,
-                now,
-                MotionEvent.ACTION_UP,
-                upX,
-                upY,
-                0
+            val up = obtainTouchEvent(
+                downTime = activeDownTimeMs,
+                eventTime = now,
+                action = MotionEvent.ACTION_UP,
+                x = upX,
+                y = upY
             )
             view.dispatchTouchEvent(up)
             up.recycle()
             isTouchDown = false
             exceededSlop = false
         }
+    }
+
+    private fun obtainTouchEvent(
+        downTime: Long,
+        eventTime: Long,
+        action: Int,
+        x: Float,
+        y: Float
+    ): MotionEvent {
+        val props = arrayOf(
+            MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+        )
+        val coords = arrayOf(
+            MotionEvent.PointerCoords().apply {
+                this.x = x
+                this.y = y
+                pressure = if (action == MotionEvent.ACTION_UP) 0f else 1f
+                size = 1f
+            }
+        )
+        return MotionEvent.obtain(
+            downTime,
+            eventTime,
+            action,
+            1,
+            props,
+            coords,
+            0,
+            0,
+            1f,
+            1f,
+            0,
+            0,
+            InputDevice.SOURCE_TOUCHSCREEN,
+            0
+        )
     }
 
     companion object {

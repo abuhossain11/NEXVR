@@ -30,7 +30,8 @@ data class CameraStatus(
 class CameraPassthroughController(
     context: Context,
     private val handTrackingEngine: HandTrackingEngine,
-    private val onCameraDimensions: (Int, Int) -> Unit
+    private val onCameraDimensions: (Int, Int) -> Unit,
+    private val onTransformationInfo: (hasCameraTransform: Boolean, rotationDegrees: Int) -> Unit = { _, _ -> }
 ) {
     private val appContext = context.applicationContext
     private val mainExecutor = ContextCompat.getMainExecutor(appContext)
@@ -43,6 +44,8 @@ class CameraPassthroughController(
     private var previewSurface: Surface? = null
     private var previewUseCase: Preview? = null
     private var imageAnalysisUseCase: ImageAnalysis? = null
+    private var boundSurfaceTexture: SurfaceTexture? = null
+    private var isBinding = false
 
     @Volatile
     var targetRotation: Int = Surface.ROTATION_90
@@ -54,6 +57,11 @@ class CameraPassthroughController(
     }
 
     fun startCamera(lifecycleOwner: LifecycleOwner, surfaceTexture: SurfaceTexture) {
+        if ((_status.value.isBound || isBinding) && boundSurfaceTexture === surfaceTexture) {
+            return
+        }
+        isBinding = true
+        boundSurfaceTexture = surfaceTexture
         val providerFuture = ProcessCameraProvider.getInstance(appContext)
         providerFuture.addListener({
             try {
@@ -61,6 +69,7 @@ class CameraPassthroughController(
                 cameraProvider = provider
                 bindUseCases(provider, lifecycleOwner, surfaceTexture)
             } catch (t: Throwable) {
+                isBinding = false
                 _status.value = CameraStatus(
                     isBound = false,
                     errorMessage = "Rear camera initialization failed: ${t.localizedMessage ?: "Unknown error"}"
@@ -95,10 +104,14 @@ class CameraPassthroughController(
             onCameraDimensions(res.width, res.height)
             handTrackingEngine.previewAspectRatio =
                 res.width.toFloat() / res.height.toFloat().coerceAtLeast(1f)
+            request.setTransformationInfoListener(mainExecutor) { info ->
+                onTransformationInfo(info.hasCameraTransform(), info.rotationDegrees)
+            }
             surfaceTexture.setDefaultBufferSize(res.width, res.height)
             previewSurface?.release()
             val surface = Surface(surfaceTexture)
             previewSurface = surface
+            isBinding = false
             _status.value = CameraStatus(
                 isBound = true,
                 resolutionLabel = "${res.width}x${res.height} Rear Cam",
@@ -112,7 +125,6 @@ class CameraPassthroughController(
             }
         }
 
-        // Match 16:9 aspect ratio with Preview so hand landmarks align 1:1 with passthrough
         val analysisSelector = ResolutionSelector.Builder()
             .setAspectRatioStrategy(
                 AspectRatioStrategy(AspectRatio.RATIO_16_9, AspectRatioStrategy.FALLBACK_RULE_AUTO)
@@ -146,6 +158,7 @@ class CameraPassthroughController(
                 imageAnalysis
             )
         } catch (t: Throwable) {
+            isBinding = false
             _status.value = CameraStatus(
                 isBound = false,
                 errorMessage = "Rear camera unavailable on this device: ${t.localizedMessage ?: "Bind failed"}"
@@ -154,6 +167,8 @@ class CameraPassthroughController(
     }
 
     fun stopCamera() {
+        isBinding = false
+        boundSurfaceTexture = null
         try {
             cameraProvider?.unbindAll()
         } catch (_: Throwable) {

@@ -66,7 +66,14 @@ gradle assembleDebug --no-daemon
 
 ---
 
+## Developer & Credits
+
+- **Developer:** Abu Hossain Mahi
+- **AI Development Assistance:** Antigravity, ChatGPT
+
+---
+
 ## Reference & Attribution
 
 - Reference concept, launcher layout, and calibration structure inspired by **Batash VR** by **P-Tanjim**: https://github.com/P-Tanjim/batash-vr
-- NEXVR is built as an independent open-source Kotlin/Compose Android application with its own source code and branding.
+- NEXVR is built as an independent open-source Kotlin/Compose Android application with its own source code and branding under [abuhossain11/NEXVR](https://github.com/abuhossain11/NEXVR).

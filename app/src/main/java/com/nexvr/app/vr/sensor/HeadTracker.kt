@@ -10,8 +10,6 @@ import android.view.Surface
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 data class SensorCapabilities(
@@ -23,9 +21,12 @@ data class SensorCapabilities(
 /**
  * Gimbal-lock-free 3DoF VR head tracker supporting full 360-degree yaw, pitch, and roll.
  *
- * Uses full 3D rotation matrices (world-to-head) rather than Euler pitch+offset arithmetic so
- * looking steeply up/down or turning 360° never flips axes or hits gimbal lock.
- * Automatically falls back to integrated gyroscope, accelerometer tilt, or touch pan.
+ * Uses exact 3D coordinate transformation matrices:
+ *   glHead_from_glWorld = R_screenAlign(displayRotation) * R_device_from_androidWorld * Rx(+90°)
+ * where:
+ *   - Android World = (East, North, Up)
+ *   - OpenGL World  = (East, Up, -North)  [+Y up, -Z forward]
+ *   - OpenGL Head   = (ScreenRight, ScreenUp, +ScreenNormal) [-Z out back camera]
  */
 class HeadTracker(context: Context) : SensorEventListener {
 
@@ -77,9 +78,6 @@ class HeadTracker(context: Context) : SensorEventListener {
 
     // Scratch buffers for sensor math (guarded by lock)
     private val rawSensorMatrix = FloatArray(16)
-    private val uprightMatrix = FloatArray(16)
-    private val screenAlignMatrix = FloatArray(16)
-    private val tmpMatrixA = FloatArray(16)
 
     // Raw gyro integration fallback state (radians)
     private var lastGyroTimestampNs = 0L
@@ -90,8 +88,6 @@ class HeadTracker(context: Context) : SensorEventListener {
     // Accelerometer low-pass tilt fallback
     private val accelFiltered = FloatArray(3)
     private var accelInitialized = false
-    private var accelPitch = 0f
-    private var accelRoll = 0f
 
     // Manual touch drag look offsets (in radians)
     private var touchYaw = 0f
@@ -121,24 +117,12 @@ class HeadTracker(context: Context) : SensorEventListener {
 
     fun recenter() {
         synchronized(lock) {
-            // Capture current yaw-only horizontal forward direction as the new forward reference
-            // while keeping gravity horizon level (prevents tilted horizon after recentering).
-            val forwardX = -currentHeadRotMatrix[2]
-            val forwardZ = -currentHeadRotMatrix[10]
-            val horizLen = sqrt(forwardX * forwardX + forwardZ * forwardZ)
-            if (horizLen > 0.05f) {
-                val yaw = atan2(forwardX, -forwardZ)
-                Matrix.setIdentityM(zeroRefInverseMatrix, 0)
-                Matrix.rotateM(zeroRefInverseMatrix, 0, yaw * (180f / PI.toFloat()), 0f, 1f, 0f)
-            } else {
-                Matrix.transposeM(zeroRefInverseMatrix, 0, currentHeadRotMatrix, 0)
-            }
+            recenterLocked()
             integratedYaw = 0f
             integratedPitch = 0f
             integratedRoll = 0f
             touchYaw = 0f
             touchPitch = 0f
-            hasInitialReference = true
         }
     }
 
@@ -151,19 +135,12 @@ class HeadTracker(context: Context) : SensorEventListener {
 
     /**
      * Returns continuous (yawDeg, pitchDeg) relative to the calibrated forward direction.
+     * Positive yaw = looking right, positive pitch = looking up.
      */
     fun getCurrentAnglesDegrees(): Pair<Float, Float> {
         val mat = FloatArray(16)
         writeRotationOnlyMatrix(mat)
-        // World forward vector in head space is column 2 negated: (-mat[2], -mat[6], -mat[10])
-        // Head forward vector in world space is row 2 negated: (-mat[2], -mat[6], -mat[10])?
-        // Since mat transforms world -> head, head forward (0,0,-1) in world = mat^T * (0,0,-1) = (-mat[2], -mat[6], -mat[10])
-        val fx = -mat[2]
-        val fy = -mat[6]
-        val fz = -mat[10]
-        val yawDeg = atan2(fx, -fz) * (180f / PI.toFloat())
-        val pitchDeg = asin(fy.coerceIn(-1f, 1f)) * (180f / PI.toFloat())
-        return yawDeg to pitchDeg
+        return extractYawPitchFromViewMatrix(mat)
     }
 
     /**
@@ -173,11 +150,10 @@ class HeadTracker(context: Context) : SensorEventListener {
         val degFactor = 180f / PI.toFloat()
         val tYaw: Float
         val tPitch: Float
-        val useSensor: Boolean
         synchronized(lock) {
             tYaw = touchYaw
             tPitch = touchPitch
-            useSensor = headTrackingEnabled && activePrimarySensor != null
+            val useSensor = headTrackingEnabled && activePrimarySensor != null
             if (useSensor) {
                 if (gameRotationSensor != null || rotationSensor != null) {
                     Matrix.multiplyMM(relativeHeadMatrix, 0, currentHeadRotMatrix, 0, zeroRefInverseMatrix, 0)
@@ -193,7 +169,6 @@ class HeadTracker(context: Context) : SensorEventListener {
             }
         }
 
-        // Apply optional manual touch pan on top
         if (kotlin.math.abs(tPitch) > 1e-4f || kotlin.math.abs(tYaw) > 1e-4f) {
             val touchMat = FloatArray(16)
             Matrix.setIdentityM(touchMat, 0)
@@ -226,33 +201,12 @@ class HeadTracker(context: Context) : SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun handleRotationVector(values: FloatArray) {
-        // Android rotation vector yields device-to-world matrix; transpose gives world-to-device.
         SensorManager.getRotationMatrixFromVector(rawSensorMatrix, values)
-        Matrix.transposeM(tmpMatrixA, 0, rawSensorMatrix, 0)
-
-        // When phone is held upright in VR viewer, rotate around X by +90 deg so the rear camera
-        // (-Z in OpenGL view) aligns with looking horizontally forward into the world.
-        Matrix.setIdentityM(uprightMatrix, 0)
-        Matrix.rotateM(uprightMatrix, 0, 90f, 1f, 0f, 0f)
-
-        // Compensate for display rotation (landscape-left 90°, landscape-right 270°, portrait 0°, 180°)
-        val rollCompDeg = when (displayRotation) {
-            Surface.ROTATION_90 -> -90f
-            Surface.ROTATION_180 -> 180f
-            Surface.ROTATION_270 -> 90f
-            else -> 0f
-        }
-        Matrix.setIdentityM(screenAlignMatrix, 0)
-        if (rollCompDeg != 0f) {
-            Matrix.rotateM(screenAlignMatrix, 0, rollCompDeg, 0f, 0f, 1f)
-        }
-
-        // head = screenAlign * upright * worldToDevice
-        val step1 = FloatArray(16)
-        Matrix.multiplyMM(step1, 0, uprightMatrix, 0, tmpMatrixA, 0)
+        val computed = FloatArray(16)
+        computeWorldToGlHeadMatrix(rawSensorMatrix, displayRotation, computed)
 
         synchronized(lock) {
-            Matrix.multiplyMM(currentHeadRotMatrix, 0, screenAlignMatrix, 0, step1, 0)
+            computed.copyInto(currentHeadRotMatrix)
             if (!hasInitialReference) {
                 recenterLocked()
             }
@@ -260,16 +214,7 @@ class HeadTracker(context: Context) : SensorEventListener {
     }
 
     private fun recenterLocked() {
-        val forwardX = -currentHeadRotMatrix[2]
-        val forwardZ = -currentHeadRotMatrix[10]
-        val horizLen = sqrt(forwardX * forwardX + forwardZ * forwardZ)
-        if (horizLen > 0.05f) {
-            val yaw = atan2(forwardX, -forwardZ)
-            Matrix.setIdentityM(zeroRefInverseMatrix, 0)
-            Matrix.rotateM(zeroRefInverseMatrix, 0, yaw * (180f / PI.toFloat()), 0f, 1f, 0f)
-        } else {
-            Matrix.transposeM(zeroRefInverseMatrix, 0, currentHeadRotMatrix, 0)
-        }
+        computeRecenterInverseMatrix(currentHeadRotMatrix, zeroRefInverseMatrix)
         hasInitialReference = true
     }
 
@@ -320,8 +265,6 @@ class HeadTracker(context: Context) : SensorEventListener {
         val roll = atan2(ax, ay) * 0.25f
 
         synchronized(lock) {
-            accelPitch = pitch
-            accelRoll = roll
             integratedPitch = pitch
             integratedRoll = roll
             if (!hasInitialReference) {
@@ -331,6 +274,108 @@ class HeadTracker(context: Context) : SensorEventListener {
     }
 
     companion object {
+        /**
+         * Converts an Android SensorManager device-to-world 4x4 matrix (where Android world is
+         * X=East, Y=North, Z=Up) into an OpenGL world-to-head view rotation matrix (where OpenGL
+         * world is X=East, Y=Up, -Z=North and OpenGL head is X=ScreenRight, Y=ScreenUp, -Z=BackCam).
+         *
+         * Formula: out = R_screenAlign(displayRotation) * transpose(rawDeviceToWorld) * Rx(+90°)
+         */
+        internal fun computeWorldToGlHeadMatrix(
+            rawDeviceToWorld: FloatArray,
+            displayRotation: Int,
+            outMatrix: FloatArray
+        ) {
+            // 1. worldToDevice = transpose(rawDeviceToWorld)
+            val w2d = FloatArray(16)
+            for (r in 0..3) {
+                for (c in 0..3) {
+                    w2d[c * 4 + r] = rawDeviceToWorld[r * 4 + c]
+                }
+            }
+
+            // 2. glWorldToAndroidWorld = Rx(+90 deg):
+            //    OpenGL +X (1,0,0) -> (1, 0, 0) East
+            //    OpenGL +Y (0,1,0) -> (0, 0, 1) Up
+            //    OpenGL -Z (0,0,-1)-> (0, 1, 0) North
+            val glToAndroid = floatArrayOf(
+                1f, 0f, 0f, 0f,
+                0f, 0f, 1f, 0f,
+                0f, -1f, 0f, 0f,
+                0f, 0f, 0f, 1f
+            )
+            val devFromGlWorld = FloatArray(16)
+            multiply4x4(devFromGlWorld, w2d, glToAndroid)
+
+            // 3. R_screenAlign(displayRotation) rotates around device Z so screen-up is +Y_gl
+            //    ROTATION_0:   Rz(0)
+            //    ROTATION_90:  Rz(+90): (x, y) -> (-y, +x)
+            //    ROTATION_180: Rz(180): (x, y) -> (-x, -y)
+            //    ROTATION_270: Rz(-90): (x, y) -> (+y, -x)
+            val screenAlign = when (displayRotation) {
+                Surface.ROTATION_90 -> floatArrayOf(
+                    0f, 1f, 0f, 0f,
+                    -1f, 0f, 0f, 0f,
+                    0f, 0f, 1f, 0f,
+                    0f, 0f, 0f, 1f
+                )
+                Surface.ROTATION_180 -> floatArrayOf(
+                    -1f, 0f, 0f, 0f,
+                    0f, -1f, 0f, 0f,
+                    0f, 0f, 1f, 0f,
+                    0f, 0f, 0f, 1f
+                )
+                Surface.ROTATION_270 -> floatArrayOf(
+                    0f, -1f, 0f, 0f,
+                    1f, 0f, 0f, 0f,
+                    0f, 0f, 1f, 0f,
+                    0f, 0f, 0f, 1f
+                )
+                else -> floatArrayOf(
+                    1f, 0f, 0f, 0f,
+                    0f, 1f, 0f, 0f,
+                    0f, 0f, 1f, 0f,
+                    0f, 0f, 0f, 1f
+                )
+            }
+            multiply4x4(outMatrix, screenAlign, devFromGlWorld)
+        }
+
+        private fun multiply4x4(out: FloatArray, a: FloatArray, b: FloatArray) {
+            for (c in 0..3) {
+                for (r in 0..3) {
+                    var sum = 0f
+                    for (k in 0..3) {
+                        sum += a[k * 4 + r] * b[c * 4 + k]
+                    }
+                    out[c * 4 + r] = sum
+                }
+            }
+        }
+
+        internal fun computeRecenterInverseMatrix(headMat: FloatArray, outInverse: FloatArray) {
+            // Head forward vector in OpenGL world space is (-M[2], -M[6], -M[10])
+            val forwardX = -headMat[2]
+            val forwardZ = -headMat[10]
+            val horizLen = sqrt(forwardX * forwardX + forwardZ * forwardZ)
+            if (horizLen > 0.05f) {
+                val yawRad = atan2(forwardX, -forwardZ)
+                // Ry(-yawRad): maps calibrated forward (0, 0, -1) -> raw forward (sin(yaw), 0, -cos(yaw))
+                val c = kotlin.math.cos(-yawRad)
+                val s = kotlin.math.sin(-yawRad)
+                outInverse[0] = c;  outInverse[4] = 0f; outInverse[8] = s;   outInverse[12] = 0f
+                outInverse[1] = 0f; outInverse[5] = 1f; outInverse[9] = 0f;  outInverse[13] = 0f
+                outInverse[2] = -s; outInverse[6] = 0f; outInverse[10] = c;  outInverse[14] = 0f
+                outInverse[3] = 0f; outInverse[7] = 0f; outInverse[11] = 0f; outInverse[15] = 1f
+            } else {
+                for (r in 0..3) {
+                    for (c in 0..3) {
+                        outInverse[c * 4 + r] = headMat[r * 4 + c]
+                    }
+                }
+            }
+        }
+
         internal fun mapGyroAxesForDisplay(values: FloatArray, rotation: Int): Triple<Float, Float, Float> {
             return when (rotation) {
                 Surface.ROTATION_90 -> Triple(-values[1], values[0], values[2])
@@ -348,9 +393,6 @@ class HeadTracker(context: Context) : SensorEventListener {
             return a
         }
 
-        /**
-         * Pure helper for unit-testing world-to-head forward vector extraction from a 4x4 matrix.
-         */
         internal fun extractYawPitchFromViewMatrix(viewMatrix: FloatArray): Pair<Float, Float> {
             val fx = -viewMatrix[2]
             val fy = -viewMatrix[6]

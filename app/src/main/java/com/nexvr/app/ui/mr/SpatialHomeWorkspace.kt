@@ -363,13 +363,16 @@ fun SpatialEyeViewport(
         }
 
         // 7. Virtual Hands + Ring Cursor OR Center Gaze Fallback Reticle
+        // Keep primary eye overlay at 0px convergence shift so cursor aligns 1:1 with touch dispatch coordinates;
+        // offset mirror eye by -2*convergenceShiftPx so hand ring converges on the UI plane without double-vision.
         if (cfg.handTrackingEnabled || cfg.gazeFallbackEnabled) {
+            val pointerShiftPx = if (isMirrorEye) -2f * kotlin.math.abs(convergenceShiftPx) else 0f
             HandSkeletonOverlay(
                 snapshot = handSnapshot,
                 gesture = gestureState,
                 showSkeleton = cfg.handTrackingEnabled && cfg.showHandSkeleton,
                 showPointer = cfg.pointerVisible,
-                stereoConvergencePx = convergenceShiftPx,
+                stereoConvergencePx = pointerShiftPx,
                 modifier = Modifier.fillMaxSize()
             )
         }

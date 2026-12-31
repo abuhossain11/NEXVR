@@ -2,6 +2,7 @@ package com.nexvr.app
 
 import android.view.Surface
 import com.nexvr.app.data.model.NexVrSettings
+import com.nexvr.app.mr.camera.CameraPassthroughRenderer
 import com.nexvr.app.mr.hand.GestureConfig
 import com.nexvr.app.mr.hand.GestureProcessor
 import com.nexvr.app.mr.hand.HandGestureType
@@ -36,6 +37,116 @@ class HeadAndInteractionFixesTest {
         val (yawDeg, pitchDeg) = HeadTracker.extractYawPitchFromViewMatrix(view)
         assertEquals(135f, yawDeg, 1.5f)
         assertEquals(0f, pitchDeg, 1.5f)
+    }
+
+    @Test
+    fun headTracker_landscapeUprightAndLookUpDownLeftRightAreNotInverted() {
+        // Phone held upright in ROTATION_90 facing North:
+        // +X_dev -> +Z_android (Up), +Y_dev -> -X_android (West), +Z_dev -> -Y_android (South)
+        val uprightRot90 = floatArrayOf(
+            0f, 0f, 1f, 0f,
+            -1f, 0f, 0f, 0f,
+            0f, -1f, 0f, 0f,
+            0f, 0f, 0f, 1f
+        )
+        val outUpright = FloatArray(16)
+        HeadTracker.computeWorldToGlHeadMatrix(uprightRot90, Surface.ROTATION_90, outUpright)
+        val (yaw0, pitch0) = HeadTracker.extractYawPitchFromViewMatrix(outUpright)
+        assertEquals(0f, yaw0, 0.5f)
+        assertEquals(0f, pitch0, 0.5f)
+        assertEquals(1f, outUpright[5], 0.01f) // Screen +Y is World Up (+1), NOT upside down (-1)
+
+        // Same upright posture in reverse landscape (ROTATION_270: +X_dev -> Down, +Y_dev -> East)
+        val uprightRot270 = floatArrayOf(
+            0f, 0f, -1f, 0f,
+            1f, 0f, 0f, 0f,
+            0f, -1f, 0f, 0f,
+            0f, 0f, 0f, 1f
+        )
+        val outRot270 = FloatArray(16)
+        HeadTracker.computeWorldToGlHeadMatrix(uprightRot270, Surface.ROTATION_270, outRot270)
+        val (yaw270, pitch270) = HeadTracker.extractYawPitchFromViewMatrix(outRot270)
+        assertEquals(0f, yaw270, 0.5f)
+        assertEquals(0f, pitch270, 0.5f)
+        assertEquals(1f, outRot270[5], 0.01f)
+
+        // Portrait upright (ROTATION_0: +X_dev -> East, +Y_dev -> Up, +Z_dev -> South)
+        val uprightRot0 = floatArrayOf(
+            1f, 0f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            0f, -1f, 0f, 0f,
+            0f, 0f, 0f, 1f
+        )
+        val outRot0 = FloatArray(16)
+        HeadTracker.computeWorldToGlHeadMatrix(uprightRot0, Surface.ROTATION_0, outRot0)
+        val (yawRot0, pitchRot0) = HeadTracker.extractYawPitchFromViewMatrix(outRot0)
+        assertEquals(0f, yawRot0, 0.5f)
+        assertEquals(0f, pitchRot0, 0.5f)
+
+        // Look UP 30 deg in ROTATION_90 (-Z_dev moves from South toward Down => +Z_android has +sin30 forward)
+        val rad30 = (30.0 * PI / 180.0).toFloat()
+        val c30 = cos(rad30)
+        val s30 = sin(rad30)
+        val lookUpRot90 = floatArrayOf(
+            0f, -s30, c30, 0f,
+            -1f, 0f, 0f, 0f,
+            0f, -c30, -s30, 0f,
+            0f, 0f, 0f, 1f
+        )
+        val outUp = FloatArray(16)
+        HeadTracker.computeWorldToGlHeadMatrix(lookUpRot90, Surface.ROTATION_90, outUp)
+        val (_, pitchUp) = HeadTracker.extractYawPitchFromViewMatrix(outUp)
+        assertEquals(30f, pitchUp, 0.5f)
+
+        // Look RIGHT 45 deg (yaw = +45 toward East) in ROTATION_90, and verify recenter zeroes yaw
+        val rad45 = (45.0 * PI / 180.0).toFloat()
+        val c45 = cos(rad45)
+        val s45 = sin(rad45)
+        val lookRightRot90 = floatArrayOf(
+            0f, 0f, 1f, 0f,
+            -c45, s45, 0f, 0f,
+            -s45, -c45, 0f, 0f,
+            0f, 0f, 0f, 1f
+        )
+        val outRight = FloatArray(16)
+        HeadTracker.computeWorldToGlHeadMatrix(lookRightRot90, Surface.ROTATION_90, outRight)
+        val (yawRight, pitchRight) = HeadTracker.extractYawPitchFromViewMatrix(outRight)
+        assertEquals(45f, yawRight, 0.5f)
+        assertEquals(0f, pitchRight, 0.5f)
+
+        val zeroInv = FloatArray(16)
+        HeadTracker.computeRecenterInverseMatrix(outRight, zeroInv)
+        val relAfterRecenter = FloatArray(16)
+        for (col in 0..3) {
+            for (row in 0..3) {
+                var sum = 0f
+                for (k in 0..3) sum += outRight[k * 4 + row] * zeroInv[col * 4 + k]
+                relAfterRecenter[col * 4 + row] = sum
+            }
+        }
+        val (yawRecentered, pitchRecentered) = HeadTracker.extractYawPitchFromViewMatrix(relAfterRecenter)
+        assertEquals(0f, yawRecentered, 0.5f)
+        assertEquals(0f, pitchRecentered, 0.5f)
+    }
+
+    @Test
+    fun cameraPassthrough_uvRotationMatchesDisplayOrientations() {
+        val dummyTex = FloatArray(16)
+        val (c0, s0) = CameraPassthroughRenderer.computeCameraUvRotation(dummyTex, Surface.ROTATION_0, true, 0)
+        assertEquals(1f, c0, 1e-3f)
+        assertEquals(0f, s0, 1e-3f)
+
+        val (c90, s90) = CameraPassthroughRenderer.computeCameraUvRotation(dummyTex, Surface.ROTATION_90, true, 0)
+        assertEquals(0f, c90, 1e-3f)
+        assertEquals(-1f, s90, 1e-3f)
+
+        val (c180, s180) = CameraPassthroughRenderer.computeCameraUvRotation(dummyTex, Surface.ROTATION_180, true, 0)
+        assertEquals(-1f, c180, 1e-3f)
+        assertEquals(0f, s180, 1e-3f)
+
+        val (c270, s270) = CameraPassthroughRenderer.computeCameraUvRotation(dummyTex, Surface.ROTATION_270, true, 0)
+        assertEquals(0f, c270, 1e-3f)
+        assertEquals(1f, s270, 1e-3f)
     }
 
     @Test

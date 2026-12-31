@@ -9,6 +9,7 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
+import android.view.Surface
 import com.nexvr.app.data.model.NexVrSettings
 import com.nexvr.app.data.model.RoomEnvironment
 import java.nio.ByteBuffer
@@ -18,7 +19,10 @@ import java.nio.ShortBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 data class PassthroughProjectionInfo(
     val aspectScaleX: Float = 1f,
@@ -48,6 +52,7 @@ in vec2 vRawUv;
 
 uniform samplerExternalOES uCameraTexture;
 uniform mat4 uTexMatrix;
+uniform vec2 uUvRot;
 uniform mat4 uHeadWorldRot;
 uniform float uPassthroughEnabled;
 uniform float uEnvId;
@@ -80,7 +85,6 @@ vec3 renderEnvironment3D(vec3 dir, float envId) {
     float v = elev / 3.14159265 + 0.5;
 
     if (envId < 1.5) {
-        // 1: Starry Night 360° cosmos + horizon ground
         vec3 sky = mix(vec3(0.025, 0.035, 0.095), vec3(0.004, 0.007, 0.022), smoothstep(0.0, 0.65, dir.y));
         float milky = exp(-pow((dir.x * 0.65 + dir.y * 0.75) * 3.6, 2.0)) * 0.14;
         vec2 starGrid = vec2(u * 260.0, v * 130.0);
@@ -92,7 +96,6 @@ vec3 renderEnvironment3D(vec3 dir, float envId) {
         vec3 terrain = vec3(0.028, 0.025, 0.042) * (0.85 + 0.15 * sin(azim * 6.0));
         return mix(sky + vec3(0.18, 0.28, 0.55) * milky + vec3(0.92, 0.96, 1.0) * star, terrain, ground);
     } else if (envId < 2.5) {
-        // 2: Lake Sunrise
         vec3 sky = mix(vec3(0.92, 0.64, 0.38), vec3(0.20, 0.38, 0.66), smoothstep(0.0, 0.65, dir.y));
         float sunGlow = exp(-length(dir - normalize(vec3(0.15, 0.12, -0.98))) * 6.0) * 0.45;
         float lake = 1.0 - smoothstep(-0.03, 0.01, dir.y);
@@ -100,37 +103,31 @@ vec3 renderEnvironment3D(vec3 dir, float envId) {
         vec3 water = mix(vec3(0.10, 0.22, 0.36), vec3(0.95, 0.72, 0.45), exp(-abs(azim) * 3.5) * 0.55 + shimmer);
         return mix(sky + vec3(1.0, 0.82, 0.52) * sunGlow, water, lake);
     } else if (envId < 3.5) {
-        // 3: Venice Sunset
         vec3 horizon = mix(vec3(0.95, 0.42, 0.25), vec3(0.16, 0.11, 0.34), smoothstep(0.0, 0.6, dir.y));
         float sun = smoothstep(0.11, 0.08, length(dir - normalize(vec3(0.0, 0.10, -0.99))));
         float ocean = 1.0 - smoothstep(-0.02, 0.01, dir.y);
         vec3 water = vec3(0.05, 0.09, 0.19) + vec3(0.9, 0.45, 0.2) * exp(-abs(azim) * 4.0) * 0.45;
         return mix(horizon + vec3(1.0, 0.78, 0.42) * sun, water, ocean);
     } else if (envId < 4.5) {
-        // 4: Cloudy Hills
         vec3 sky = mix(vec3(0.62, 0.70, 0.78), vec3(0.28, 0.38, 0.52), smoothstep(0.0, 0.65, dir.y));
         float hill = 0.04 * sin(azim * 4.0) + 0.02 * cos(azim * 9.0);
         float grass = 1.0 - smoothstep(hill - 0.02, hill + 0.02, dir.y);
         return mix(sky, vec3(0.14, 0.24, 0.16), grass);
     } else if (envId < 5.5) {
-        // 5: Pink Dawn
         vec3 sky = mix(vec3(0.94, 0.54, 0.68), vec3(0.20, 0.16, 0.40), smoothstep(0.0, 0.65, dir.y));
         float ground = 1.0 - smoothstep(-0.04, 0.01, dir.y);
         return mix(sky, vec3(0.11, 0.09, 0.16), ground);
     } else if (envId < 6.5) {
-        // 6: Snowy Forest
         vec3 sky = mix(vec3(0.68, 0.78, 0.88), vec3(0.32, 0.44, 0.62), smoothstep(0.0, 0.65, dir.y));
         float ridge = 0.06 * abs(sin(azim * 5.0));
         float snow = 1.0 - smoothstep(ridge - 0.02, ridge + 0.02, dir.y);
         return mix(sky, vec3(0.84, 0.90, 0.98), snow);
     } else if (envId < 7.5) {
-        // 7: Ocean Shore
         vec3 sky = mix(vec3(0.75, 0.86, 0.96), vec3(0.18, 0.44, 0.75), smoothstep(0.0, 0.65, dir.y));
         float sea = 1.0 - smoothstep(-0.02, 0.01, dir.y);
         vec3 water = mix(vec3(0.06, 0.24, 0.42), vec3(0.72, 0.88, 0.98), 0.15 * sin(elev * 60.0 + uTimeSec * 2.0) + 0.2);
         return mix(sky, water, sea);
     } else {
-        // 8: Sky Mirror / Cyber Grid
         vec3 sky = mix(vec3(0.08, 0.16, 0.34), vec3(0.02, 0.03, 0.08), abs(dir.y));
         float horizonGlow = exp(-abs(dir.y) * 10.0);
         float floorMask = 1.0 - smoothstep(-0.08, -0.02, dir.y);
@@ -146,7 +143,6 @@ vec2 applyBarrel(vec2 uv, float shiftX, float k1) {
     vec2 delta = (uv - center) * 2.0;
     float r2 = dot(delta, delta);
     float k2 = k1 * 0.25;
-    // Normalize so edges map inside [0..1] cleanly without large black borders
     float edgeScale = 1.0 + k1 * 0.95 + k2 * 0.90;
     float scale = (1.0 + k1 * r2 + k2 * r2 * r2) / edgeScale;
     return center + (delta * scale) * 0.5;
@@ -175,7 +171,13 @@ void main() {
     float effectiveZoom = max(uZoom * uLensScale, 0.85);
     vec2 centered = clamp((baseUv - 0.5) * uAspectScale / effectiveZoom + 0.5 + uOffset, 0.0, 1.0);
 
-    vec2 finalUv = clamp((uTexMatrix * vec4(centered, 0.0, 1.0)).xy, 0.0, 1.0);
+    // Align upright screen UVs into SurfaceTexture's expected buffer orientation
+    vec2 d = centered - 0.5;
+    vec2 rotUv = vec2(
+        uUvRot.x * d.x - uUvRot.y * d.y + 0.5,
+        uUvRot.y * d.x + uUvRot.x * d.y + 0.5
+    );
+    vec2 finalUv = clamp((uTexMatrix * vec4(rotUv, 0.0, 1.0)).xy, 0.0, 1.0);
     vec3 rgb = texture(uCameraTexture, finalUv).rgb;
 
     if (uSharpen > 0.02) {
@@ -208,6 +210,15 @@ class CameraPassthroughRenderer(
     @Volatile
     var cinemaDarkTheaterActive: Boolean = false
 
+    @Volatile
+    var displayRotation: Int = Surface.ROTATION_90
+
+    @Volatile
+    var hasCameraTransform: Boolean = true
+
+    @Volatile
+    var cameraRotationDegrees: Int = 0
+
     private val headViewMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
     private val headWorldRotMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
 
@@ -216,6 +227,12 @@ class CameraPassthroughRenderer(
             worldToHeadMatrix.copyInto(headViewMatrix)
             Matrix.transposeM(headWorldRotMatrix, 0, headViewMatrix, 0)
         }
+    }
+
+    fun updateTransformationInfo(hasCamTransform: Boolean, rotDegrees: Int) {
+        hasCameraTransform = hasCamTransform
+        cameraRotationDegrees = rotDegrees
+        notifyProjectionIfChanged()
     }
 
     @Volatile
@@ -337,12 +354,21 @@ class CameraPassthroughRenderer(
             headWorldRotMatrix.copyInto(rotCopy)
         }
 
+        // Compute display-to-buffer UV rotation angle
+        val (uvCos, uvSin) = computeCameraUvRotation(
+            texMatrix = texMatrix,
+            displayRotation = displayRotation,
+            hasCameraTransform = hasCameraTransform,
+            cameraRotationDegrees = cameraRotationDegrees
+        )
+
         GLES30.glUseProgram(program)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexId)
 
         GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uCameraTexture"), 0)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(program, "uTexMatrix"), 1, false, texMatrix, 0)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uUvRot"), uvCos, uvSin)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(program, "uHeadWorldRot"), 1, false, rotCopy, 0)
         GLES30.glUniform1f(
             GLES30.glGetUniformLocation(program, "uPassthroughEnabled"),
@@ -413,7 +439,10 @@ class CameraPassthroughRenderer(
 
     private fun computeAspectScale(viewW: Int, viewH: Int): Pair<Float, Float> {
         val viewAspect = viewW.toFloat() / viewH.toFloat().coerceAtLeast(1f)
-        val camAspect = cameraWidth.toFloat() / cameraHeight.toFloat().coerceAtLeast(1f)
+        val swapped = (cameraRotationDegrees == 90 || cameraRotationDegrees == 270)
+        val uprightW = if (swapped) cameraHeight else cameraWidth
+        val uprightH = if (swapped) cameraWidth else cameraHeight
+        val camAspect = uprightW.toFloat() / uprightH.toFloat().coerceAtLeast(1f)
         if (abs(viewAspect - camAspect) < 0.01f) return 1f to 1f
         return if (viewAspect > camAspect) {
             1f to (camAspect / viewAspect)
@@ -504,6 +533,42 @@ class CameraPassthroughRenderer(
             return 0
         }
         return shader
+    }
+
+    companion object {
+        /**
+         * Computes the 2D UV rotation (cos, sin) needed before multiplying by SurfaceTexture's
+         * texMatrix so the rear-camera passthrough always appears upright across ROTATION_0/90/180/270.
+         *
+         * When Camera2 sets BufferQueue transform (hasCameraTransform == true), texMatrix maps
+         * ROTATION_0 (portrait) UVs to the camera buffer; so screen UVs must be rotated from the
+         * current displayRotation back to ROTATION_0.
+         */
+        internal fun computeCameraUvRotation(
+            texMatrix: FloatArray,
+            displayRotation: Int,
+            hasCameraTransform: Boolean,
+            cameraRotationDegrees: Int
+        ): Pair<Float, Float> {
+            val angleDeg = if (hasCameraTransform) {
+                // SurfaceTexture.getTransformMatrix converts from ROTATION_0 UVs to camera buffer;
+                // rotate current viewport UVs back to ROTATION_0 for all display orientations.
+                when (displayRotation) {
+                    Surface.ROTATION_90 -> -90f
+                    Surface.ROTATION_180 -> 180f
+                    Surface.ROTATION_270 -> 90f
+                    else -> 0f
+                }
+            } else {
+                // Software / un-transformed buffer: rotate upright by CameraX TransformationInfo degrees
+                cameraRotationDegrees.toFloat()
+            }
+
+            val rad = angleDeg * (PI.toFloat() / 180f)
+            val c = cos(rad)
+            val s = sin(rad)
+            return (if (abs(c) < 1e-4f) 0f else c) to (if (abs(s) < 1e-4f) 0f else s)
+        }
     }
 }
 

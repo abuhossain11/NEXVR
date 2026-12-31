@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
         override fun onDisplayChanged(displayId: Int) {
             val rot = currentDisplayRotation()
             cameraController?.updateDisplayRotation(rot)
+            passthroughGlView?.renderer?.displayRotation = rot
             viewModel.headTracker.displayRotation = rot
         }
     }
@@ -145,6 +146,9 @@ class MainActivity : ComponentActivity() {
             handTrackingEngine = viewModel.handTrackingEngine,
             onCameraDimensions = { w, h ->
                 passthroughGlView?.renderer?.updateCameraDimensions(w, h)
+            },
+            onTransformationInfo = { hasTransform, rotDeg ->
+                passthroughGlView?.renderer?.updateTransformationInfo(hasTransform, rotDeg)
             }
         ).also {
             it.targetRotation = initRot
@@ -459,7 +463,10 @@ class MainActivity : ComponentActivity() {
                                     viewModel.updatePassthroughProjection(info)
                                 },
                                 onFpsSample = { measured -> fps = measured }
-                            ).also { passthroughGlView = it }
+                            ).also {
+                                it.renderer.displayRotation = currentDisplayRotation()
+                                passthroughGlView = it
+                            }
                         }
 
                         LaunchedEffect(state.settings) {
@@ -569,6 +576,7 @@ class MainActivity : ComponentActivity() {
         enterImmersiveMode()
         val rot = currentDisplayRotation()
         viewModel.headTracker.displayRotation = rot
+        passthroughGlView?.renderer?.displayRotation = rot
         cameraController?.updateDisplayRotation(rot)
         viewModel.headTracker.start()
         viewModel.refreshInstallPermission()
