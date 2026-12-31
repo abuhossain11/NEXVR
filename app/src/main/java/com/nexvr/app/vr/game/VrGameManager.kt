@@ -62,19 +62,16 @@ class VrGameManager {
     private val _state = MutableStateFlow(VrPlatformState())
     val state: StateFlow<VrPlatformState> = _state.asStateFlow()
 
-    private var lastNavMs = 0L
+    private var lastLaunchMs = 0L
 
     fun selectSection(section: VrPlatformSection) {
-        val now = System.currentTimeMillis()
-        if (now - lastNavMs < 180L) return
-        lastNavMs = now
         _state.update { it.copy(activeSection = section, activeGame = null, loadingGame = null) }
     }
 
     fun startLoadingGame(gameId: VrGameId) {
         val now = System.currentTimeMillis()
-        if (now - lastNavMs < 220L) return
-        lastNavMs = now
+        if (now - lastLaunchMs < 220L && _state.value.loadingGame == gameId) return
+        lastLaunchMs = now
         _state.update { it.copy(loadingGame = gameId) }
     }
 
