@@ -25,16 +25,17 @@ enum class VirtualAppType(
     // Explore
     GALLERY("Photo", "Device photo gallery", 0.64f, 0.58f),
     MAGNIFIER("Magnifier", "Rear camera zoom loupe", 0.58f, 0.54f),
-    GAMES("Games", "Hand-tracked VR mini-games", 0.66f, 0.62f),
-    ROOM_DECOR("Places", "VR spaces & my room", 0.68f, 0.58f),
+    GAMES("Games", "3D VR Arcade Games", 0.72f, 0.66f),
+    ROOM_DECOR("Places", "360° Scene Picker", 0.66f, 0.64f),
+    COMPASS("Compass", "360° Compass & GPS", 0.52f, 0.54f),
     RECORD("Record", "Screen capture & tools", 0.56f, 0.46f),
     MARVEL_HERO("Marvel 3D", "Interactive 3D hero showcase", 0.64f, 0.62f),
 
     // Phone & System
     CONTROLS("Controls", "Quick distance, audio & optics", 0.60f, 0.58f),
-    SETTINGS("Settings", "Full NEXVR calibration & settings", 0.68f, 0.64f),
+    SETTINGS("Settings", "NexVR Spatial Settings", 0.70f, 0.66f),
     TUTORIAL("Tutorial", "Hand gestures & VR setup guide", 0.64f, 0.58f),
-    ABOUT("About", "NEXVR info, API links & credits", 0.62f, 0.56f),
+    ABOUT("About", "NexVR info, credits & support", 0.62f, 0.56f),
     UPDATES("Updates", "In-app GitHub Releases updater", 0.64f, 0.60f),
 
     // Dock & Media
@@ -56,7 +57,9 @@ data class SpatialWindow(
     val width: Float,
     val height: Float,
     val zOrder: Int,
-    val parentAppType: VirtualAppType? = null
+    val parentAppType: VirtualAppType? = null,
+    val contentZoom: Float = 1.0f,
+    val isExpanded: Boolean = false
 )
 
 data class CinemaSessionState(
@@ -178,6 +181,36 @@ class SpatialWindowManager {
                 return@update current.copy(
                     windows = updated,
                     activeWindowId = existing.id,
+                    isDashboardVisible = false
+                )
+            }
+
+            // Smart curved side-by-side tiling when opening a 2nd window alongside 1 open window
+            if (current.windows.size == 1 && appType != VirtualAppType.KEYBOARD) {
+                val first = current.windows.first()
+                val tileW = 0.44f
+                val tileH = appType.defaultHeight.coerceIn(0.50f, 0.66f)
+                val firstTiled = first.copy(
+                    x = 0.04f,
+                    y = 0.14f,
+                    width = tileW,
+                    height = tileH,
+                    isExpanded = false
+                )
+                val secondWin = SpatialWindow(
+                    id = "win_${appType.name.lowercase()}",
+                    appType = appType,
+                    title = appType.title,
+                    x = 0.52f,
+                    y = 0.14f,
+                    width = tileW,
+                    height = tileH,
+                    zOrder = ++nextZOrder,
+                    parentAppType = resolvedParent
+                )
+                return@update current.copy(
+                    windows = listOf(firstTiled, secondWin),
+                    activeWindowId = secondWin.id,
                     isDashboardVisible = false
                 )
             }
@@ -314,9 +347,73 @@ class SpatialWindowManager {
                 val stagger = (idx % 4) * 0.025f
                 val x = ((1f - w.width) * 0.5f + stagger - 0.015f).coerceIn(0.05f, 1f - w.width - 0.04f)
                 val y = ((1f - w.height) * 0.44f + stagger - 0.015f).coerceIn(0.11f, 0.80f - w.height)
-                w.copy(x = x, y = y)
+                w.copy(x = x, y = y, contentZoom = 1.0f)
             }
             current.copy(windows = reset)
+        }
+    }
+
+    fun zoomWindowBy(windowId: String, delta: Float) {
+        _state.update { current ->
+            val updated = current.windows.map { w ->
+                if (w.id == windowId) {
+                    val newZoom = (w.contentZoom + delta).coerceIn(0.70f, 1.45f)
+                    val scaleRatio = newZoom / w.contentZoom.coerceAtLeast(0.5f)
+                    val newW = (w.width * scaleRatio).coerceIn(0.36f, 0.90f)
+                    val newH = (w.height * scaleRatio).coerceIn(0.34f, 0.78f)
+                    w.copy(
+                        contentZoom = newZoom,
+                        width = newW,
+                        height = newH,
+                        x = w.x.coerceIn(0.02f, (0.98f - newW).coerceAtLeast(0.02f)),
+                        y = w.y.coerceIn(0.08f, (0.82f - newH).coerceAtLeast(0.08f))
+                    )
+                } else {
+                    w
+                }
+            }
+            current.copy(windows = updated)
+        }
+    }
+
+    fun recenterWindow(windowId: String) {
+        _state.update { current ->
+            val updated = current.windows.map { w ->
+                if (w.id == windowId) {
+                    w.copy(
+                        x = ((1f - w.width) * 0.5f).coerceIn(0.02f, 0.98f - w.width),
+                        y = ((1f - w.height) * 0.45f).coerceIn(0.10f, 0.80f - w.height)
+                    )
+                } else {
+                    w
+                }
+            }
+            current.copy(windows = updated)
+        }
+    }
+
+    fun toggleExpandWindow(windowId: String) {
+        _state.update { current ->
+            val updated = current.windows.map { w ->
+                if (w.id == windowId) {
+                    if (!w.isExpanded) {
+                        w.copy(x = 0.05f, y = 0.11f, width = 0.90f, height = 0.72f, isExpanded = true)
+                    } else {
+                        val defW = w.appType.defaultWidth
+                        val defH = w.appType.defaultHeight
+                        w.copy(
+                            x = ((1f - defW) * 0.5f).coerceIn(0.04f, 1f - defW - 0.04f),
+                            y = ((1f - defH) * 0.44f).coerceIn(0.11f, 0.80f - defH),
+                            width = defW,
+                            height = defH,
+                            isExpanded = false
+                        )
+                    }
+                } else {
+                    w
+                }
+            }
+            current.copy(windows = updated)
         }
     }
 

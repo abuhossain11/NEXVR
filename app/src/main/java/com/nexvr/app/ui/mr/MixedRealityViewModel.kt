@@ -50,6 +50,8 @@ data class MixedRealityUiState(
     val hasCameraPermission: Boolean = false,
     val hasMediaPermission: Boolean = false,
     val hasInstallPermission: Boolean = false,
+    val hasLocationPermission: Boolean = false,
+    val hasMicPermission: Boolean = false,
     val settings: NexVrSettings = NexVrSettings.DEFAULT,
     val workspace: SpatialWorkspaceState = SpatialWorkspaceState(),
     val handSnapshot: HandTrackingSnapshot = HandTrackingSnapshot(),
@@ -119,6 +121,8 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     private val cameraPermissionFlow = MutableStateFlow(checkCameraPermission())
     private val mediaPermissionFlow = MutableStateFlow(videoScanner.hasMediaPermission())
     private val installPermissionFlow = MutableStateFlow(updateManager.canRequestPackageInstalls())
+    private val locationPermissionFlow = MutableStateFlow(checkLocationPermission())
+    private val micPermissionFlow = MutableStateFlow(checkMicPermission())
     private val videosFlow = MutableStateFlow<List<VideoItem>>(emptyList())
     private val imagesFlow = MutableStateFlow<List<GalleryImageItem>>(emptyList())
     private val appsFlow = MutableStateFlow<List<InstalledAppItem>>(emptyList())
@@ -178,6 +182,8 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
             hasCameraPermission = aux.hasCam,
             hasMediaPermission = aux.hasMedia,
             hasInstallPermission = aux.hasInstall,
+            hasLocationPermission = locationPermissionFlow.value,
+            hasMicPermission = micPermissionFlow.value,
             settings = settings,
             workspace = workspace,
             handSnapshot = handSnap,
@@ -350,6 +356,30 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
             Manifest.permission.CAMERA
         ) == PackageManager.PERMISSION_GRANTED
 
+    fun checkLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            getApplication(),
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(
+                getApplication(),
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+
+    fun checkMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            getApplication(),
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+    fun onLocationPermissionResult() {
+        locationPermissionFlow.value = checkLocationPermission()
+    }
+
+    fun onMicPermissionResult() {
+        micPermissionFlow.value = checkMicPermission()
+    }
+
     fun onCameraPermissionResult(granted: Boolean) {
         cameraPermissionFlow.value = granted || checkCameraPermission()
     }
@@ -368,6 +398,8 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     fun refreshPermissionsAndData() {
         cameraPermissionFlow.value = checkCameraPermission()
         mediaPermissionFlow.value = videoScanner.hasMediaPermission() || galleryScanner.hasImagePermission()
+        locationPermissionFlow.value = checkLocationPermission()
+        micPermissionFlow.value = checkMicPermission()
         refreshInstallPermission()
         refreshMediaAndFiles()
         viewModelScope.launch {
@@ -479,13 +511,37 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun launchInstalledApp(packageName: String) {
+        viewModelScope.launch { workspaceDataRepo.recordRecentApp(packageName) }
         installedAppsRepo.launchApp(packageName)
+    }
+
+    fun togglePinApp(appId: String) = viewModelScope.launch {
+        workspaceDataRepo.togglePinnedApp(appId)
+    }
+
+    fun openWebAppUrl(appIdOrTitle: String, rawUrlOrQuery: String) {
+        viewModelScope.launch {
+            if (appIdOrTitle.startsWith("web_")) {
+                workspaceDataRepo.recordRecentApp(appIdOrTitle)
+            }
+        }
+        browserSession.load(rawUrlOrQuery)
+        windowManager.openApp(com.nexvr.app.mr.spatial.VirtualAppType.BROWSER)
+    }
+
+    fun closeWindowByType(appType: com.nexvr.app.mr.spatial.VirtualAppType) {
+        windowManager.state.value.windows
+            .firstOrNull { it.appType == appType }
+            ?.let { windowManager.closeWindow(it.id) }
     }
 
     fun saveNoteText(text: String) = viewModelScope.launch { workspaceDataRepo.saveNoteText(text) }
     fun saveScriptText(text: String) = viewModelScope.launch { workspaceDataRepo.saveScriptText(text) }
     fun savePulseBest(score: Int) = viewModelScope.launch { workspaceDataRepo.savePulseCatchBest(score) }
     fun saveTargetBest(score: Int) = viewModelScope.launch { workspaceDataRepo.saveTargetStrikeBest(score) }
+    fun saveZombieBest(score: Int) = viewModelScope.launch { workspaceDataRepo.saveZombieBest(score) }
+    fun saveKatanaBest(score: Int) = viewModelScope.launch { workspaceDataRepo.saveKatanaBest(score) }
+    fun saveSpaceBest(score: Int) = viewModelScope.launch { workspaceDataRepo.saveSpaceBest(score) }
     fun selectEnvironment(env: RoomEnvironment) = viewModelScope.launch { settingsRepo.setRoomEnvironment(env) }
 
     fun setRecordingStatus(active: Boolean, message: String) {
@@ -501,16 +557,23 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
             override fun setPassthroughOffsetY(v: Float) { viewModelScope.launch { settingsRepo.setPassthroughOffsetY(v) } }
             override fun setPassthroughBrightness(v: Float) { viewModelScope.launch { settingsRepo.setPassthroughBrightness(v) } }
             override fun setPassthroughDimming(v: Float) { viewModelScope.launch { settingsRepo.setPassthroughDimming(v) } }
+            override fun setFlashlightEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setFlashlightEnabled(v) } }
             override fun setWindowDistance(v: Float) { viewModelScope.launch { settingsRepo.setWindowDistanceMeters(v) } }
             override fun setWindowScale(v: Float) { viewModelScope.launch { settingsRepo.setWindowScale(v) } }
+            override fun setWindowCurveStrength(v: Float) { viewModelScope.launch { settingsRepo.setWindowCurveStrength(v) } }
             override fun setInterfaceOffsetX(v: Float) { viewModelScope.launch { settingsRepo.setInterfaceOffsetX(v) } }
             override fun setInterfaceOffsetY(v: Float) { viewModelScope.launch { settingsRepo.setInterfaceOffsetY(v) } }
+            override fun setDockPosition(x: Float, y: Float) { viewModelScope.launch { settingsRepo.setDockPosition(x, y) } }
+            override fun setDockVisible(v: Boolean) { viewModelScope.launch { settingsRepo.setDockVisible(v) } }
             override fun setIpdMm(v: Float) { viewModelScope.launch { settingsRepo.setIpdMm(v) } }
             override fun setScreenToLensMm(v: Float) { viewModelScope.launch { settingsRepo.setScreenToLensMm(v) } }
             override fun setBarrelDistortion(v: Boolean) { viewModelScope.launch { settingsRepo.setBarrelDistortionEnabled(v) } }
             override fun setEdgeStraightening(v: Float) { viewModelScope.launch { settingsRepo.setEdgeStraightening(v) } }
             override fun setScreenLight(v: Float) { viewModelScope.launch { settingsRepo.setScreenLight(v) } }
             override fun setTextSharpness(v: Float) { viewModelScope.launch { settingsRepo.setTextSharpness(v) } }
+            override fun setPixelSoftening(v: Float) { viewModelScope.launch { settingsRepo.setPixelSoftening(v) } }
+            override fun setLiquidGlassEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setLiquidGlassEnabled(v) } }
+            override fun setStartInScene(v: Boolean) { viewModelScope.launch { settingsRepo.setStartInScene(v) } }
             override fun setSaveBattery(v: Boolean) { viewModelScope.launch { settingsRepo.setSaveBattery(v) } }
             override fun setCameraSleepDuringFilm(v: Boolean) { viewModelScope.launch { settingsRepo.setCameraSleepDuringFilm(v) } }
             override fun setLanguage(lang: AppLanguage) { viewModelScope.launch { settingsRepo.setAppLanguage(lang) } }
@@ -527,6 +590,7 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
             override fun setOpenPalmMenuEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setOpenPalmMenuEnabled(v) } }
             override fun setGazeFallbackEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setGazeFallbackEnabled(v) } }
             override fun setGazeDwellMs(v: Long) { viewModelScope.launch { settingsRepo.setGazeDwellMs(v) } }
+            override fun setVolumeButtonClick(v: Boolean) { viewModelScope.launch { settingsRepo.setVolumeButtonClickEnabled(v) } }
             override fun setTwoHandResize(v: Boolean) { viewModelScope.launch { settingsRepo.setTwoHandResizeEnabled(v) } }
             override fun setCinemaScreenSize(v: Float) { viewModelScope.launch { settingsRepo.setCinemaScreenSize(v) } }
             override fun setCinemaScreenDistance(v: Float) { viewModelScope.launch { settingsRepo.setCinemaScreenDistance(v) } }

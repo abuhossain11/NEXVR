@@ -8,18 +8,23 @@ enum class RoomEnvironment(
     val shaderId: Int
 ) {
     MY_ROOM("My Room", "Live rear camera", 0),
-    STARRY_NIGHT("Starry Night", "Clear cosmos", 1),
-    LAKE_SUNRISE("Lake Sunrise", "Morning shore", 2),
-    VENICE_SUNSET("Sunset Coast", "Warm twilight", 3),
-    CLOUDY_HILLS("Cloudy Hills", "Misty valley", 4),
-    PINK_DAWN("Pink Dawn", "Pastel horizon", 5),
-    SNOWY_FOREST("Snowy Forest", "Alpine pines", 6),
-    OCEAN_SHORE("Ocean Shore", "Coastal waves", 7),
-    SKY_MIRROR("Sky Mirror", "Pure sky dome", 8);
+    MOUNTAIN_SUNSET("Mountain Sunset", "Golden alpine ridges", 1),
+    SNOW_FOREST("Snow Forest", "Winter alpine pines", 2),
+    STARRY_NIGHT("Starry Night", "Clear cosmos", 3),
+    VENICE("Floating in Venice", "Grand canal twilight", 4),
+    CLOUDY_HILLS("Cloudy Hills", "Drifting valley mist", 5),
+    SKY_MIRROR("Mirror of the Sky", "Reflective sky dome", 6);
 
     companion object {
-        fun fromName(name: String?): RoomEnvironment =
-            entries.firstOrNull { it.name == name } ?: MY_ROOM
+        val VIRTUAL_SCENES: List<RoomEnvironment>
+            get() = entries.filter { it != MY_ROOM }
+
+        fun fromName(name: String?): RoomEnvironment = when (name) {
+            "LAKE_SUNRISE", "VENICE_SUNSET", "PINK_DAWN" -> MOUNTAIN_SUNSET
+            "SNOWY_FOREST" -> SNOW_FOREST
+            "OCEAN_SHORE" -> SKY_MIRROR
+            else -> entries.firstOrNull { it.name == name } ?: MY_ROOM
+        }
     }
 }
 
@@ -38,6 +43,9 @@ data class NexVrSettings(
     val screenLight: Float = 0.85f,
     val sharpeningEnabled: Boolean = true,
     val textSharpness: Float = 1.0f,
+    val pixelSoftening: Float = 0.0f,
+    val liquidGlassEnabled: Boolean = true,
+    val startInScene: Boolean = false,
     val audioVolume: Float = 1.0f,
     val spatialAudioHint: Boolean = true,
     val performancePreset: PerformancePreset = PerformancePreset.BALANCED,
@@ -55,11 +63,16 @@ data class NexVrSettings(
     val passthroughOffsetY: Float = 0.0f,
     val passthroughBrightness: Float = 1.0f,
     val passthroughDimming: Float = 0.10f,
-    // Virtual Window Distance, Scale & Positioning (comfortable recessed default)
+    val flashlightEnabled: Boolean = false,
+    // Virtual Window Distance, Curve, Scale & Dock Positioning
     val windowDistanceMeters: Float = 2.05f, // 1.2m (closer) .. 3.2m (farther)
     val windowScale: Float = 0.90f,          // 0.65x .. 1.15x
+    val windowCurveStrength: Float = 0.50f,  // 0.0 .. 1.0 (curved 3D window tilt)
     val interfaceOffsetX: Float = 0.0f,      // -0.15 .. +0.15
     val interfaceOffsetY: Float = 0.0f,      // -0.15 .. +0.15
+    val dockOffsetX: Float = 0.0f,           // -0.25 .. +0.25
+    val dockOffsetY: Float = 0.0f,           // -0.25 .. +0.10
+    val dockVisible: Boolean = true,
     val uiConvergenceOffset: Float = 0.012f,
     val headAnchorUiEnabled: Boolean = true,
     // Hand Tracking, Pointer, Gaze Fallback & Gestures
@@ -73,6 +86,7 @@ data class NexVrSettings(
     val openPalmMenuEnabled: Boolean = false, // Disabled by default so menus never auto-open
     val gazeFallbackEnabled: Boolean = true,  // Center gaze reticle + dwell/button click when no hand in view
     val gazeDwellMs: Long = 1150L,
+    val volumeButtonClickEnabled: Boolean = true,
     val twoHandResizeEnabled: Boolean = true,
     // Cinema Mode Settings
     val cinemaScreenSize: Float = 1.0f,

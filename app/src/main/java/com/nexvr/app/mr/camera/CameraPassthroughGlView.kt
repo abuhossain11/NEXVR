@@ -66,6 +66,7 @@ uniform float uBarrelEnabled;
 uniform float uDistortionK;
 uniform float uLensScale;
 uniform float uSharpen;
+uniform float uSoften;
 uniform vec2 uTexelSize;
 uniform float uLensShiftX;
 
@@ -85,56 +86,67 @@ vec3 renderEnvironment3D(vec3 dir, float envId) {
     float v = elev / 3.14159265 + 0.5;
 
     if (envId < 1.5) {
+        // 1: Mountain Sunset — warm horizon, alpine silhouettes, golden sun glow
+        vec3 sky = mix(vec3(0.95, 0.44, 0.24), vec3(0.14, 0.12, 0.36), smoothstep(-0.02, 0.62, dir.y));
+        float sun = smoothstep(0.11, 0.06, length(dir - normalize(vec3(0.12, 0.13, -0.98))));
+        float sunHalo = exp(-length(dir - normalize(vec3(0.12, 0.13, -0.98))) * 5.0) * 0.45;
+        float ridge1 = 0.085 * abs(sin(azim * 3.0 + 0.4)) + 0.03 * cos(azim * 7.0);
+        float ridge2 = 0.045 * abs(cos(azim * 4.5 - 0.6)) - 0.015;
+        vec3 col = sky + vec3(1.0, 0.78, 0.40) * (sun + sunHalo);
+        float m1 = 1.0 - smoothstep(ridge1 - 0.012, ridge1 + 0.012, dir.y);
+        float m2 = 1.0 - smoothstep(ridge2 - 0.012, ridge2 + 0.012, dir.y);
+        col = mix(col, vec3(0.24, 0.14, 0.26), m1 * 0.85);
+        col = mix(col, vec3(0.08, 0.06, 0.12), m2);
+        return col;
+    } else if (envId < 2.5) {
+        // 2: Snow Forest — crisp twilight alpine sky, pine silhouettes, gentle snow drift
+        vec3 sky = mix(vec3(0.68, 0.80, 0.92), vec3(0.20, 0.33, 0.56), smoothstep(0.0, 0.68, dir.y));
+        float pines = 0.055 * abs(sin(azim * 14.0)) + 0.03 * sin(azim * 31.0);
+        float snowLine = -0.02 + 0.025 * sin(azim * 4.0);
+        vec3 col = mix(sky, vec3(0.08, 0.16, 0.22), 1.0 - smoothstep(pines - 0.01, pines + 0.01, dir.y));
+        col = mix(col, vec3(0.86, 0.92, 0.98), 1.0 - smoothstep(snowLine - 0.01, snowLine + 0.01, dir.y));
+        vec2 flakeGrid = vec2(u * 120.0, fract(v * 65.0 + uTimeSec * 0.18));
+        float flake = smoothstep(0.24, 0.05, length(fract(flakeGrid) - 0.5)) * step(0.88, hash21(floor(flakeGrid)));
+        return col + vec3(0.95, 0.98, 1.0) * flake * 0.65;
+    } else if (envId < 3.5) {
+        // 3: Starry Night — deep cosmos, Milky Way band, twinkling starfield
         vec3 sky = mix(vec3(0.025, 0.035, 0.095), vec3(0.004, 0.007, 0.022), smoothstep(0.0, 0.65, dir.y));
-        float milky = exp(-pow((dir.x * 0.65 + dir.y * 0.75) * 3.6, 2.0)) * 0.14;
+        float milky = exp(-pow((dir.x * 0.65 + dir.y * 0.75) * 3.6, 2.0)) * 0.16;
         vec2 starGrid = vec2(u * 260.0, v * 130.0);
         vec2 cell = floor(starGrid);
         vec2 f = fract(starGrid) - 0.5;
         float n = hash21(cell);
-        float star = smoothstep(0.22, 0.0, length(f)) * step(0.95, n) * (0.65 + 0.35 * sin(uTimeSec * 2.4 + n * 40.0));
+        float star = smoothstep(0.22, 0.0, length(f)) * step(0.945, n) * (0.65 + 0.35 * sin(uTimeSec * 2.4 + n * 40.0));
         float ground = 1.0 - smoothstep(-0.08, 0.02, dir.y);
         vec3 terrain = vec3(0.028, 0.025, 0.042) * (0.85 + 0.15 * sin(azim * 6.0));
         return mix(sky + vec3(0.18, 0.28, 0.55) * milky + vec3(0.92, 0.96, 1.0) * star, terrain, ground);
-    } else if (envId < 2.5) {
-        vec3 sky = mix(vec3(0.92, 0.64, 0.38), vec3(0.20, 0.38, 0.66), smoothstep(0.0, 0.65, dir.y));
-        float sunGlow = exp(-length(dir - normalize(vec3(0.15, 0.12, -0.98))) * 6.0) * 0.45;
-        float lake = 1.0 - smoothstep(-0.03, 0.01, dir.y);
-        float shimmer = 0.05 * sin(dir.z * 70.0 + uTimeSec * 1.8);
-        vec3 water = mix(vec3(0.10, 0.22, 0.36), vec3(0.95, 0.72, 0.45), exp(-abs(azim) * 3.5) * 0.55 + shimmer);
-        return mix(sky + vec3(1.0, 0.82, 0.52) * sunGlow, water, lake);
-    } else if (envId < 3.5) {
-        vec3 horizon = mix(vec3(0.95, 0.42, 0.25), vec3(0.16, 0.11, 0.34), smoothstep(0.0, 0.6, dir.y));
-        float sun = smoothstep(0.11, 0.08, length(dir - normalize(vec3(0.0, 0.10, -0.99))));
-        float ocean = 1.0 - smoothstep(-0.02, 0.01, dir.y);
-        vec3 water = vec3(0.05, 0.09, 0.19) + vec3(0.9, 0.45, 0.2) * exp(-abs(azim) * 4.0) * 0.45;
-        return mix(horizon + vec3(1.0, 0.78, 0.42) * sun, water, ocean);
     } else if (envId < 4.5) {
-        vec3 sky = mix(vec3(0.62, 0.70, 0.78), vec3(0.28, 0.38, 0.52), smoothstep(0.0, 0.65, dir.y));
-        float hill = 0.04 * sin(azim * 4.0) + 0.02 * cos(azim * 9.0);
-        float grass = 1.0 - smoothstep(hill - 0.02, hill + 0.02, dir.y);
-        return mix(sky, vec3(0.14, 0.24, 0.16), grass);
+        // 4: Floating in Venice — twilight canals, arched palace silhouettes, warm lanterns & water ripples
+        vec3 sky = mix(vec3(0.84, 0.42, 0.34), vec3(0.08, 0.10, 0.28), smoothstep(-0.04, 0.58, dir.y));
+        float bldgHeight = 0.09 * step(0.28, abs(sin(azim * 6.0))) + 0.04 * abs(cos(azim * 13.0));
+        float bldgMask = (1.0 - smoothstep(bldgHeight - 0.008, bldgHeight + 0.008, dir.y)) * smoothstep(-0.02, 0.01, dir.y);
+        float lanterns = smoothstep(0.014, 0.004, abs(dir.y - 0.02)) * step(0.75, sin(azim * 18.0));
+        float canalMask = 1.0 - smoothstep(-0.02, 0.005, dir.y);
+        float wave = 0.04 * sin(dir.z * 85.0 + uTimeSec * 2.2) + 0.03 * cos(dir.x * 55.0 - uTimeSec * 1.5);
+        vec3 canal = mix(vec3(0.04, 0.11, 0.22), vec3(0.92, 0.55, 0.26), exp(-abs(azim) * 3.0) * 0.45 + abs(wave));
+        vec3 cityCol = mix(sky, vec3(0.09, 0.07, 0.14), bldgMask) + vec3(1.0, 0.72, 0.32) * lanterns * 0.8;
+        return mix(cityCol, canal, canalMask);
     } else if (envId < 5.5) {
-        vec3 sky = mix(vec3(0.94, 0.54, 0.68), vec3(0.20, 0.16, 0.40), smoothstep(0.0, 0.65, dir.y));
-        float ground = 1.0 - smoothstep(-0.04, 0.01, dir.y);
-        return mix(sky, vec3(0.11, 0.09, 0.16), ground);
-    } else if (envId < 6.5) {
-        vec3 sky = mix(vec3(0.68, 0.78, 0.88), vec3(0.32, 0.44, 0.62), smoothstep(0.0, 0.65, dir.y));
-        float ridge = 0.06 * abs(sin(azim * 5.0));
-        float snow = 1.0 - smoothstep(ridge - 0.02, ridge + 0.02, dir.y);
-        return mix(sky, vec3(0.84, 0.90, 0.98), snow);
-    } else if (envId < 7.5) {
-        vec3 sky = mix(vec3(0.75, 0.86, 0.96), vec3(0.18, 0.44, 0.75), smoothstep(0.0, 0.65, dir.y));
-        float sea = 1.0 - smoothstep(-0.02, 0.01, dir.y);
-        vec3 water = mix(vec3(0.06, 0.24, 0.42), vec3(0.72, 0.88, 0.98), 0.15 * sin(elev * 60.0 + uTimeSec * 2.0) + 0.2);
-        return mix(sky, water, sea);
+        // 5: Cloudy Hills — rolling green hills with drifting golden cloud wisps
+        vec3 sky = mix(vec3(0.68, 0.78, 0.86), vec3(0.24, 0.39, 0.60), smoothstep(0.0, 0.65, dir.y));
+        float cloudBand = smoothstep(0.18, 0.48, dir.y) * (0.5 + 0.5 * sin(azim * 4.0 + uTimeSec * 0.15) * cos(elev * 9.0));
+        sky = mix(sky, vec3(0.95, 0.96, 0.98), cloudBand * 0.38);
+        float hill = 0.055 * sin(azim * 3.5 + 0.8) + 0.025 * cos(azim * 8.0);
+        float grass = 1.0 - smoothstep(hill - 0.015, hill + 0.015, dir.y);
+        return mix(sky, vec3(0.13, 0.28, 0.17), grass);
     } else {
-        vec3 sky = mix(vec3(0.08, 0.16, 0.34), vec3(0.02, 0.03, 0.08), abs(dir.y));
-        float horizonGlow = exp(-abs(dir.y) * 10.0);
-        float floorMask = 1.0 - smoothstep(-0.08, -0.02, dir.y);
-        vec2 floorUv = dir.xz / min(dir.y, -0.05);
-        vec2 grid = abs(fract(floorUv * 0.8 - 0.5) - 0.5) / 0.04;
-        float gridLine = 1.0 - min(min(grid.x, grid.y), 1.0);
-        return sky + vec3(0.15, 0.65, 0.95) * (horizonGlow * 0.45 + gridLine * floorMask * 0.30);
+        // 6: Mirror of the Sky — bright horizon mirror floor reflecting glowing zenith
+        vec3 zenith = mix(vec3(0.45, 0.78, 0.98), vec3(0.08, 0.20, 0.48), abs(dir.y));
+        float horizonGlow = exp(-abs(dir.y) * 9.0);
+        float sunGlow = exp(-length(vec3(dir.x, abs(dir.y), dir.z) - normalize(vec3(0.1, 0.22, -0.97))) * 5.0) * 0.35;
+        float mirrorFloor = 1.0 - smoothstep(-0.04, 0.0, dir.y);
+        float ripple = 0.03 * sin(length(dir.xz) * 40.0 - uTimeSec * 2.0) * mirrorFloor;
+        return zenith + vec3(0.55, 0.85, 1.0) * (horizonGlow * 0.45 + ripple) + vec3(1.0, 0.92, 0.80) * sunGlow;
     }
 }
 
@@ -180,13 +192,18 @@ void main() {
     vec2 finalUv = clamp((uTexMatrix * vec4(rotUv, 0.0, 1.0)).xy, 0.0, 1.0);
     vec3 rgb = texture(uCameraTexture, finalUv).rgb;
 
-    if (uSharpen > 0.02) {
-        vec3 up = texture(uCameraTexture, clamp(finalUv + vec2(0.0, uTexelSize.y), 0.0, 1.0)).rgb;
-        vec3 down = texture(uCameraTexture, clamp(finalUv - vec2(0.0, uTexelSize.y), 0.0, 1.0)).rgb;
-        vec3 left = texture(uCameraTexture, clamp(finalUv - vec2(uTexelSize.x, 0.0), 0.0, 1.0)).rgb;
-        vec3 right = texture(uCameraTexture, clamp(finalUv + vec2(uTexelSize.x, 0.0), 0.0, 1.0)).rgb;
-        vec3 detail = rgb - (up + down + left + right) * 0.25;
-        rgb = clamp(rgb + detail * uSharpen, 0.0, 1.0);
+    if (uSharpen > 0.02 || uSoften > 0.02) {
+        vec2 stepUv = uTexelSize * (1.0 + uSoften * 1.4);
+        vec3 up = texture(uCameraTexture, clamp(finalUv + vec2(0.0, stepUv.y), 0.0, 1.0)).rgb;
+        vec3 down = texture(uCameraTexture, clamp(finalUv - vec2(0.0, stepUv.y), 0.0, 1.0)).rgb;
+        vec3 left = texture(uCameraTexture, clamp(finalUv - vec2(stepUv.x, 0.0), 0.0, 1.0)).rgb;
+        vec3 right = texture(uCameraTexture, clamp(finalUv + vec2(stepUv.x, 0.0), 0.0, 1.0)).rgb;
+        vec3 avg = (up + down + left + right) * 0.25;
+        if (uSoften > 0.02) {
+            rgb = mix(rgb, avg, clamp(uSoften, 0.0, 0.75));
+        } else {
+            rgb = clamp(rgb + (rgb - avg) * uSharpen, 0.0, 1.0);
+        }
     }
 
     rgb = clamp(rgb * uBrightness, 0.0, 1.0) * (1.0 - uDimming) * vignette;
@@ -382,6 +399,7 @@ class CameraPassthroughRenderer(
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uDistortionK"), cfg.edgeStraightening)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uLensScale"), cfg.lensOpticalScale)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uSharpen"), sharpenAmount)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uSoften"), cfg.pixelSoftening)
         GLES30.glUniform2f(
             GLES30.glGetUniformLocation(program, "uTexelSize"),
             1f / cameraWidth.toFloat().coerceAtLeast(1f),

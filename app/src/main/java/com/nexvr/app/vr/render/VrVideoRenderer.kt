@@ -152,6 +152,7 @@ class VrVideoRenderer(
     private var hemisphereMesh: GpuMesh? = null
     private var cinemaMesh: GpuMesh? = null
     private var theaterDomeMesh: GpuMesh? = null
+    private var theaterSeatsMesh: GpuMesh? = null
     private var quadMesh: GpuMesh? = null
 
     private var viewportWidth = 1
@@ -233,7 +234,8 @@ class VrVideoRenderer(
         lastSphereSegments = segs
         sphereMesh = GpuMesh(VrMath.createSphereMesh(18f, segs, segs))
         hemisphereMesh = GpuMesh(VrMath.createHemisphereMesh(18f, segs, segs))
-        theaterDomeMesh = GpuMesh(VrMath.createSphereMesh(22f, 32, 32))
+        theaterDomeMesh = GpuMesh(VrMath.createSphereMesh(22f, 36, 36))
+        theaterSeatsMesh = GpuMesh(VrMath.createTheaterSeatsMesh())
         quadMesh = GpuMesh(VrMath.createFullscreenQuadMesh())
         rebuildCinemaMeshIfNeeded()
 
@@ -344,7 +346,6 @@ class VrVideoRenderer(
 
         val currentProj = projectionMode
         if (currentProj == VrProjectionMode.CINEMA_FLAT || currentProj == VrProjectionMode.CINEMA_CURVED) {
-            GLES30.glDepthMask(false)
             GLES30.glUseProgram(theaterProgram)
             GLES30.glUniformMatrix4fv(
                 GLES30.glGetUniformLocation(theaterProgram, "uMvpMatrix"),
@@ -353,8 +354,16 @@ class VrVideoRenderer(
                 mvpMatrix,
                 0
             )
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(theaterProgram, "uTheaterLight"), cfg.cinemaTheaterLighting)
+
+            GLES30.glDepthMask(false)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(theaterProgram, "uSeatPass"), 0f)
             theaterDomeMesh?.draw()
             GLES30.glDepthMask(true)
+
+            // Draw rows of 3D red cinema seats & tiered risers
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(theaterProgram, "uSeatPass"), 1f)
+            theaterSeatsMesh?.draw()
         }
 
         val mesh = when (currentProj) {
@@ -550,6 +559,7 @@ class VrVideoRenderer(
         hemisphereMesh?.release()
         cinemaMesh?.release()
         theaterDomeMesh?.release()
+        theaterSeatsMesh?.release()
         quadMesh?.release()
         releaseEyeFbo()
 

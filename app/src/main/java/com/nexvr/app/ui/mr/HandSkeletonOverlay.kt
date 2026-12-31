@@ -144,21 +144,34 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTrackedHand(
     val palmPath = Path().apply {
         moveTo(pts[0].x * w + stereoShiftPx, pts[0].y * h)
         lineTo(pts[1].x * w + stereoShiftPx, pts[1].y * h)
+        lineTo(pts[2].x * w + stereoShiftPx, pts[2].y * h)
         lineTo(pts[5].x * w + stereoShiftPx, pts[5].y * h)
         lineTo(pts[9].x * w + stereoShiftPx, pts[9].y * h)
         lineTo(pts[13].x * w + stereoShiftPx, pts[13].y * h)
         lineTo(pts[17].x * w + stereoShiftPx, pts[17].y * h)
         close()
     }
-    drawPath(palmPath, color = accent.copy(alpha = 0.16f))
+    // Translucent 3D volumetric glass palm fill + bright rim highlight
+    drawPath(palmPath, color = accent.copy(alpha = 0.24f))
+    drawPath(palmPath, color = NexTextPrimary.copy(alpha = 0.35f), style = Stroke(width = 2.2f))
 
+    // Volumetric 3D capsule joints (outer translucent finger thickness + inner bright core)
     HandConnections.BONES.forEach { (startIdx, endIdx) ->
         val a = pts[startIdx]
         val b = pts[endIdx]
+        val p1 = Offset(a.x * w + stereoShiftPx, a.y * h)
+        val p2 = Offset(b.x * w + stereoShiftPx, b.y * h)
         drawLine(
-            color = accent.copy(alpha = 0.88f),
-            start = Offset(a.x * w + stereoShiftPx, a.y * h),
-            end = Offset(b.x * w + stereoShiftPx, b.y * h),
+            color = accent.copy(alpha = 0.26f),
+            start = p1,
+            end = p2,
+            strokeWidth = 14f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = Color.White.copy(alpha = 0.72f),
+            start = p1,
+            end = p2,
             strokeWidth = 3.2f,
             cap = StrokeCap.Round
         )
@@ -168,21 +181,21 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTrackedHand(
     pts.forEachIndexed { idx, lm ->
         val center = Offset(lm.x * w + stereoShiftPx, lm.y * h)
         if (idx in tipIndices) {
-            drawCircle(color = accent.copy(alpha = 0.35f), radius = 11f, center = center)
+            drawCircle(color = accent.copy(alpha = 0.36f), radius = 13f, center = center)
             drawCircle(color = NexTextPrimary, radius = 5.5f, center = center)
         } else {
-            drawCircle(color = accent, radius = 3.4f, center = center)
+            drawCircle(color = accent.copy(alpha = 0.85f), radius = 4.2f, center = center)
         }
     }
 
     val thumb = Offset(hand.thumbTip.x * w + stereoShiftPx, hand.thumbTip.y * h)
     val index = Offset(hand.indexTip.x * w + stereoShiftPx, hand.indexTip.y * h)
-    val pinchColor = if (hand.isPinching) NexSuccess else accent.copy(alpha = 0.50f)
+    val pinchColor = if (hand.isPinching) NexSuccess else accent.copy(alpha = 0.65f)
     drawLine(
         color = pinchColor,
         start = thumb,
         end = index,
-        strokeWidth = if (hand.isPinching) 5f else 2f,
+        strokeWidth = if (hand.isPinching) 5.5f else 2.2f,
         cap = StrokeCap.Round
     )
 }

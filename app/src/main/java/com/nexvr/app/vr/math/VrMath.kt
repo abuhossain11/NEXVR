@@ -242,6 +242,83 @@ object VrMath {
         return MeshData(vertices, indices)
     }
 
+    /**
+     * Generates 3D auditorium seat rows (velvet red seatbacks + seat cushions) positioned
+     * in tiered rows around and in front of the viewer for the VR Cinema Theater.
+     * Encodes UV.x = surface role (0.2 = red velvet seat, 0.8 = dark structural riser/floor).
+     */
+    fun createTheaterSeatsMesh(): MeshData {
+        val verts = ArrayList<Float>()
+        val inds = ArrayList<Short>()
+
+        fun addQuad(
+            x0: Float, y0: Float, z0: Float,
+            x1: Float, y1: Float, z1: Float,
+            x2: Float, y2: Float, z2: Float,
+            x3: Float, y3: Float, z3: Float,
+            uTag: Float, vShade: Float
+        ) {
+            val base = (verts.size / 5).toShort()
+            verts.addAll(listOf(x0, y0, z0, uTag, vShade))
+            verts.addAll(listOf(x1, y1, z1, uTag, vShade))
+            verts.addAll(listOf(x2, y2, z2, uTag, vShade))
+            verts.addAll(listOf(x3, y3, z3, uTag, vShade))
+            inds.addAll(listOf(base, (base + 1).toShort(), (base + 2).toShort()))
+            inds.addAll(listOf(base, (base + 2).toShort(), (base + 3).toShort()))
+        }
+
+        val rows = listOf(-1.6f, -2.55f, 1.1f, 2.0f)
+        rows.forEachIndexed { rowIdx, zPos ->
+            val yBase = -1.25f - rowIdx * 0.08f
+            // Tiered dark floor deck strip under each row
+            addQuad(
+                -4.8f, yBase - 0.05f, zPos + 0.42f,
+                 4.8f, yBase - 0.05f, zPos + 0.42f,
+                 4.8f, yBase - 0.05f, zPos - 0.45f,
+                -4.8f, yBase - 0.05f, zPos - 0.45f,
+                0.85f, 0.35f
+            )
+            // Left and right cinema seat banks leaving a center aisle
+            val colX = listOf(-3.4f, -2.4f, -1.4f, 1.4f, 2.4f, 3.4f)
+            for (cx in colX) {
+                val hw = 0.38f
+                // Red velvet backrest facing viewer (+Z) and slightly front/back
+                addQuad(
+                    cx - hw, yBase + 0.05f, zPos + 0.14f,
+                    cx + hw, yBase + 0.05f, zPos + 0.14f,
+                    cx + hw, yBase + 0.72f, zPos + 0.10f,
+                    cx - hw, yBase + 0.72f, zPos + 0.10f,
+                    0.20f, 0.92f
+                )
+                // Back face of backrest
+                addQuad(
+                    cx + hw, yBase + 0.05f, zPos + 0.04f,
+                    cx - hw, yBase + 0.05f, zPos + 0.04f,
+                    cx - hw, yBase + 0.72f, zPos + 0.02f,
+                    cx + hw, yBase + 0.72f, zPos + 0.02f,
+                    0.20f, 0.55f
+                )
+                // Top cushion rim
+                addQuad(
+                    cx - hw, yBase + 0.72f, zPos + 0.10f,
+                    cx + hw, yBase + 0.72f, zPos + 0.10f,
+                    cx + hw, yBase + 0.72f, zPos + 0.02f,
+                    cx - hw, yBase + 0.72f, zPos + 0.02f,
+                    0.20f, 1.0f
+                )
+                // Seat bottom cushion
+                addQuad(
+                    cx - hw, yBase + 0.12f, zPos - 0.34f,
+                    cx + hw, yBase + 0.12f, zPos - 0.34f,
+                    cx + hw, yBase + 0.12f, zPos + 0.12f,
+                    cx - hw, yBase + 0.12f, zPos + 0.12f,
+                    0.20f, 0.75f
+                )
+            }
+        }
+        return MeshData(verts.toFloatArray(), inds.toShortArray())
+    }
+
     fun perspectiveMatrix(
         out: FloatArray,
         fovDegrees: Float,

@@ -16,6 +16,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Optional Location & Audio permissions for Spatial Compass/GPS and Voice Keyboard -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <!-- Supported Android APK self-update installation flow -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

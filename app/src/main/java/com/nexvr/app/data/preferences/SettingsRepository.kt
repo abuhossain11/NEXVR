@@ -35,6 +35,10 @@ class SettingsRepository(private val context: Context) {
         val SCREEN_LIGHT = floatPreferencesKey("screen_light")
         val SHARPENING = booleanPreferencesKey("sharpening_enabled")
         val TEXT_SHARPNESS = floatPreferencesKey("text_sharpness")
+        val PIXEL_SOFTENING = floatPreferencesKey("pixel_softening")
+        val LIQUID_GLASS = booleanPreferencesKey("liquid_glass_enabled")
+        val START_IN_SCENE = booleanPreferencesKey("start_in_scene")
+        val LAST_SCENE_ENV = stringPreferencesKey("last_scene_environment")
         val AUDIO_VOLUME = floatPreferencesKey("audio_volume")
         val SPATIAL_AUDIO = booleanPreferencesKey("spatial_audio_hint")
         val PERFORMANCE_PRESET = stringPreferencesKey("performance_preset")
@@ -52,11 +56,16 @@ class SettingsRepository(private val context: Context) {
         val PASSTHROUGH_OFFSET_Y = floatPreferencesKey("passthrough_offset_y")
         val PASSTHROUGH_BRIGHTNESS = floatPreferencesKey("passthrough_brightness")
         val PASSTHROUGH_DIMMING = floatPreferencesKey("passthrough_dimming")
+        val FLASHLIGHT_ENABLED = booleanPreferencesKey("flashlight_enabled")
 
         val WINDOW_DISTANCE = floatPreferencesKey("window_distance_meters")
         val WINDOW_SCALE = floatPreferencesKey("window_scale")
+        val WINDOW_CURVE = floatPreferencesKey("window_curve_strength")
         val INTERFACE_OFFSET_X = floatPreferencesKey("interface_offset_x")
         val INTERFACE_OFFSET_Y = floatPreferencesKey("interface_offset_y")
+        val DOCK_OFFSET_X = floatPreferencesKey("dock_offset_x")
+        val DOCK_OFFSET_Y = floatPreferencesKey("dock_offset_y")
+        val DOCK_VISIBLE = booleanPreferencesKey("dock_visible")
         val UI_CONVERGENCE = floatPreferencesKey("ui_convergence_offset")
         val HEAD_ANCHOR_UI = booleanPreferencesKey("head_anchor_ui_enabled")
 
@@ -70,6 +79,7 @@ class SettingsRepository(private val context: Context) {
         val OPEN_PALM_MENU_ENABLED = booleanPreferencesKey("open_palm_menu_enabled")
         val GAZE_FALLBACK_ENABLED = booleanPreferencesKey("gaze_fallback_enabled")
         val GAZE_DWELL_MS = longPreferencesKey("gaze_dwell_ms")
+        val VOLUME_BUTTON_CLICK = booleanPreferencesKey("volume_button_click_enabled")
         val TWO_HAND_RESIZE = booleanPreferencesKey("two_hand_resize_enabled")
 
         val CINEMA_SCREEN_SIZE = floatPreferencesKey("cinema_screen_size")
@@ -79,6 +89,14 @@ class SettingsRepository(private val context: Context) {
     }
 
     val settingsFlow: Flow<NexVrSettings> = context.settingsDataStore.data.map { prefs ->
+        val startInSceneVal = prefs[Keys.START_IN_SCENE] ?: NexVrSettings.DEFAULT.startInScene
+        val storedEnv = RoomEnvironment.fromName(prefs[Keys.ROOM_ENVIRONMENT])
+        val effectiveEnv = if (startInSceneVal && storedEnv == RoomEnvironment.MY_ROOM) {
+            RoomEnvironment.fromName(prefs[Keys.LAST_SCENE_ENV]).takeIf { it != RoomEnvironment.MY_ROOM }
+                ?: RoomEnvironment.STARRY_NIGHT
+        } else {
+            storedEnv
+        }
         NexVrSettings(
             vrModeEnabled = prefs[Keys.VR_MODE] ?: NexVrSettings.DEFAULT.vrModeEnabled,
             headTrackingEnabled = prefs[Keys.HEAD_TRACKING] ?: NexVrSettings.DEFAULT.headTrackingEnabled,
@@ -104,6 +122,10 @@ class SettingsRepository(private val context: Context) {
             sharpeningEnabled = prefs[Keys.SHARPENING] ?: NexVrSettings.DEFAULT.sharpeningEnabled,
             textSharpness = (prefs[Keys.TEXT_SHARPNESS] ?: NexVrSettings.DEFAULT.textSharpness)
                 .coerceIn(0.85f, 1.25f),
+            pixelSoftening = (prefs[Keys.PIXEL_SOFTENING] ?: NexVrSettings.DEFAULT.pixelSoftening)
+                .coerceIn(0.0f, 0.75f),
+            liquidGlassEnabled = prefs[Keys.LIQUID_GLASS] ?: NexVrSettings.DEFAULT.liquidGlassEnabled,
+            startInScene = startInSceneVal,
             audioVolume = (prefs[Keys.AUDIO_VOLUME] ?: NexVrSettings.DEFAULT.audioVolume)
                 .coerceIn(0.0f, 1.0f),
             spatialAudioHint = prefs[Keys.SPATIAL_AUDIO] ?: NexVrSettings.DEFAULT.spatialAudioHint,
@@ -115,8 +137,9 @@ class SettingsRepository(private val context: Context) {
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: NexVrSettings.DEFAULT.keepScreenOn,
             appLanguage = AppLanguage.fromName(prefs[Keys.APP_LANGUAGE]),
             lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
-            passthroughEnabled = prefs[Keys.PASSTHROUGH_ENABLED] ?: NexVrSettings.DEFAULT.passthroughEnabled,
-            roomEnvironment = RoomEnvironment.fromName(prefs[Keys.ROOM_ENVIRONMENT]),
+            passthroughEnabled = effectiveEnv == RoomEnvironment.MY_ROOM &&
+                (prefs[Keys.PASSTHROUGH_ENABLED] ?: NexVrSettings.DEFAULT.passthroughEnabled),
+            roomEnvironment = effectiveEnv,
             passthroughZoom = (prefs[Keys.PASSTHROUGH_ZOOM] ?: NexVrSettings.DEFAULT.passthroughZoom)
                 .coerceIn(0.75f, 1.6f),
             passthroughOffsetX = (prefs[Keys.PASSTHROUGH_OFFSET_X] ?: NexVrSettings.DEFAULT.passthroughOffsetX)
@@ -127,14 +150,22 @@ class SettingsRepository(private val context: Context) {
                 ?: NexVrSettings.DEFAULT.passthroughBrightness).coerceIn(0.5f, 1.5f),
             passthroughDimming = (prefs[Keys.PASSTHROUGH_DIMMING]
                 ?: NexVrSettings.DEFAULT.passthroughDimming).coerceIn(0.0f, 0.85f),
+            flashlightEnabled = prefs[Keys.FLASHLIGHT_ENABLED] ?: NexVrSettings.DEFAULT.flashlightEnabled,
             windowDistanceMeters = (prefs[Keys.WINDOW_DISTANCE] ?: NexVrSettings.DEFAULT.windowDistanceMeters)
                 .coerceIn(1.2f, 3.2f),
             windowScale = (prefs[Keys.WINDOW_SCALE] ?: NexVrSettings.DEFAULT.windowScale)
                 .coerceIn(0.65f, 1.15f),
+            windowCurveStrength = (prefs[Keys.WINDOW_CURVE] ?: NexVrSettings.DEFAULT.windowCurveStrength)
+                .coerceIn(0.0f, 1.0f),
             interfaceOffsetX = (prefs[Keys.INTERFACE_OFFSET_X] ?: NexVrSettings.DEFAULT.interfaceOffsetX)
                 .coerceIn(-0.15f, 0.15f),
             interfaceOffsetY = (prefs[Keys.INTERFACE_OFFSET_Y] ?: NexVrSettings.DEFAULT.interfaceOffsetY)
                 .coerceIn(-0.15f, 0.15f),
+            dockOffsetX = (prefs[Keys.DOCK_OFFSET_X] ?: NexVrSettings.DEFAULT.dockOffsetX)
+                .coerceIn(-0.25f, 0.25f),
+            dockOffsetY = (prefs[Keys.DOCK_OFFSET_Y] ?: NexVrSettings.DEFAULT.dockOffsetY)
+                .coerceIn(-0.25f, 0.10f),
+            dockVisible = prefs[Keys.DOCK_VISIBLE] ?: NexVrSettings.DEFAULT.dockVisible,
             uiConvergenceOffset = (prefs[Keys.UI_CONVERGENCE] ?: NexVrSettings.DEFAULT.uiConvergenceOffset)
                 .coerceIn(-0.04f, 0.06f),
             headAnchorUiEnabled = prefs[Keys.HEAD_ANCHOR_UI] ?: NexVrSettings.DEFAULT.headAnchorUiEnabled,
@@ -154,6 +185,8 @@ class SettingsRepository(private val context: Context) {
                 ?: NexVrSettings.DEFAULT.gazeFallbackEnabled,
             gazeDwellMs = (prefs[Keys.GAZE_DWELL_MS] ?: NexVrSettings.DEFAULT.gazeDwellMs)
                 .coerceIn(650L, 2500L),
+            volumeButtonClickEnabled = prefs[Keys.VOLUME_BUTTON_CLICK]
+                ?: NexVrSettings.DEFAULT.volumeButtonClickEnabled,
             twoHandResizeEnabled = prefs[Keys.TWO_HAND_RESIZE] ?: NexVrSettings.DEFAULT.twoHandResizeEnabled,
             cinemaScreenSize = (prefs[Keys.CINEMA_SCREEN_SIZE] ?: NexVrSettings.DEFAULT.cinemaScreenSize)
                 .coerceIn(0.60f, 1.50f),
@@ -179,6 +212,20 @@ class SettingsRepository(private val context: Context) {
     suspend fun setScreenLight(value: Float) = update { it[Keys.SCREEN_LIGHT] = value.coerceIn(0.35f, 1.0f) }
     suspend fun setSharpeningEnabled(enabled: Boolean) = update { it[Keys.SHARPENING] = enabled }
     suspend fun setTextSharpness(value: Float) = update { it[Keys.TEXT_SHARPNESS] = value.coerceIn(0.85f, 1.25f) }
+    suspend fun setPixelSoftening(value: Float) = update { it[Keys.PIXEL_SOFTENING] = value.coerceIn(0.0f, 0.75f) }
+    suspend fun setLiquidGlassEnabled(enabled: Boolean) = update { it[Keys.LIQUID_GLASS] = enabled }
+    suspend fun setStartInScene(enabled: Boolean) = update {
+        it[Keys.START_IN_SCENE] = enabled
+        if (enabled) {
+            val currentEnv = RoomEnvironment.fromName(it[Keys.ROOM_ENVIRONMENT])
+            if (currentEnv == RoomEnvironment.MY_ROOM) {
+                val fallback = RoomEnvironment.fromName(it[Keys.LAST_SCENE_ENV]).takeIf { e -> e != RoomEnvironment.MY_ROOM }
+                    ?: RoomEnvironment.STARRY_NIGHT
+                it[Keys.ROOM_ENVIRONMENT] = fallback.name
+                it[Keys.PASSTHROUGH_ENABLED] = false
+            }
+        }
+    }
     suspend fun setAudioVolume(value: Float) = update { it[Keys.AUDIO_VOLUME] = value.coerceIn(0.0f, 1.0f) }
     suspend fun setSpatialAudioHint(enabled: Boolean) = update { it[Keys.SPATIAL_AUDIO] = enabled }
     suspend fun setPerformancePreset(preset: PerformancePreset) = update { it[Keys.PERFORMANCE_PRESET] = preset.name }
@@ -196,7 +243,11 @@ class SettingsRepository(private val context: Context) {
     suspend fun setRoomEnvironment(env: RoomEnvironment) = update {
         it[Keys.ROOM_ENVIRONMENT] = env.name
         it[Keys.PASSTHROUGH_ENABLED] = (env == RoomEnvironment.MY_ROOM)
+        if (env != RoomEnvironment.MY_ROOM) {
+            it[Keys.LAST_SCENE_ENV] = env.name
+        }
     }
+    suspend fun setFlashlightEnabled(enabled: Boolean) = update { it[Keys.FLASHLIGHT_ENABLED] = enabled }
     suspend fun setPassthroughZoom(value: Float) = update { it[Keys.PASSTHROUGH_ZOOM] = value.coerceIn(0.75f, 1.6f) }
     suspend fun setPassthroughOffsetX(value: Float) = update { it[Keys.PASSTHROUGH_OFFSET_X] = value.coerceIn(-0.25f, 0.25f) }
     suspend fun setPassthroughOffsetY(value: Float) = update { it[Keys.PASSTHROUGH_OFFSET_Y] = value.coerceIn(-0.25f, 0.25f) }
@@ -205,8 +256,14 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setWindowDistanceMeters(value: Float) = update { it[Keys.WINDOW_DISTANCE] = value.coerceIn(1.2f, 3.2f) }
     suspend fun setWindowScale(value: Float) = update { it[Keys.WINDOW_SCALE] = value.coerceIn(0.65f, 1.15f) }
+    suspend fun setWindowCurveStrength(value: Float) = update { it[Keys.WINDOW_CURVE] = value.coerceIn(0.0f, 1.0f) }
     suspend fun setInterfaceOffsetX(value: Float) = update { it[Keys.INTERFACE_OFFSET_X] = value.coerceIn(-0.15f, 0.15f) }
     suspend fun setInterfaceOffsetY(value: Float) = update { it[Keys.INTERFACE_OFFSET_Y] = value.coerceIn(-0.15f, 0.15f) }
+    suspend fun setDockPosition(x: Float, y: Float) = update {
+        it[Keys.DOCK_OFFSET_X] = x.coerceIn(-0.25f, 0.25f)
+        it[Keys.DOCK_OFFSET_Y] = y.coerceIn(-0.25f, 0.10f)
+    }
+    suspend fun setDockVisible(visible: Boolean) = update { it[Keys.DOCK_VISIBLE] = visible }
     suspend fun setUiConvergenceOffset(value: Float) = update { it[Keys.UI_CONVERGENCE] = value.coerceIn(-0.04f, 0.06f) }
     suspend fun setHeadAnchorUiEnabled(enabled: Boolean) = update { it[Keys.HEAD_ANCHOR_UI] = enabled }
 
@@ -220,6 +277,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setOpenPalmMenuEnabled(enabled: Boolean) = update { it[Keys.OPEN_PALM_MENU_ENABLED] = enabled }
     suspend fun setGazeFallbackEnabled(enabled: Boolean) = update { it[Keys.GAZE_FALLBACK_ENABLED] = enabled }
     suspend fun setGazeDwellMs(value: Long) = update { it[Keys.GAZE_DWELL_MS] = value.coerceIn(650L, 2500L) }
+    suspend fun setVolumeButtonClickEnabled(enabled: Boolean) = update { it[Keys.VOLUME_BUTTON_CLICK] = enabled }
     suspend fun setTwoHandResizeEnabled(enabled: Boolean) = update { it[Keys.TWO_HAND_RESIZE] = enabled }
 
     suspend fun setCinemaScreenSize(value: Float) = update { it[Keys.CINEMA_SCREEN_SIZE] = value.coerceIn(0.60f, 1.50f) }

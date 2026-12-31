@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.view.KeyEvent
 import android.view.Surface
 import android.view.WindowManager
@@ -192,6 +193,33 @@ class MainActivity : ComponentActivity() {
                     viewModel.refreshInstallPermission()
                 }
 
+                val locationPermLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestMultiplePermissions()
+                ) {
+                    viewModel.onLocationPermissionResult()
+                }
+
+                val micPermLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) {
+                    viewModel.onMicPermissionResult()
+                }
+
+                val voiceInputLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult()
+                ) { res ->
+                    if (res.resultCode == Activity.RESULT_OK) {
+                        val spoken = res.data
+                            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                            ?.firstOrNull()
+                        if (!spoken.isNullOrBlank()) {
+                            val currentNotes = viewModel.uiState.value.persistedData.noteText
+                            viewModel.saveNoteText("$currentNotes $spoken")
+                            viewModel.browserSession.injectKeyboardText("$spoken ")
+                        }
+                    }
+                }
+
                 val importVideoLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
                 ) { uri ->
@@ -262,7 +290,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Manage camera sleep during Cinema playback to save battery and reduce heat
+                // Manage camera flashlight & sleep during Cinema playback
+                LaunchedEffect(state.settings.flashlightEnabled) {
+                    cameraController?.setTorchEnabled(state.settings.flashlightEnabled)
+                }
+
                 LaunchedEffect(
                     state.hasCameraPermission,
                     pendingSurfaceTexture,
@@ -291,8 +323,31 @@ class MainActivity : ComponentActivity() {
                             mediaPermLauncher.launch(viewModel.requiredMediaPermissions())
                         override fun onRequestInstallPermission() =
                             installPermLauncher.launch(viewModel.createUnknownSourcesPermissionIntent())
+                        override fun onRequestLocationPermission() =
+                            locationPermLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
+                        override fun onRequestMicrophonePermission() =
+                            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        override fun onLaunchVoiceInput() {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(
+                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                )
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to NexVR Keyboard")
+                            }
+                            runCatching { voiceInputLauncher.launch(intent) }
+                        }
                         override fun onLaunchAndroidApp(packageName: String) =
                             viewModel.launchInstalledApp(packageName)
+                        override fun onTogglePinApp(appId: String) =
+                            viewModel.togglePinApp(appId)
+                        override fun onOpenWebAppUrl(title: String, url: String) =
+                            viewModel.openWebAppUrl(title, url)
                         override fun onNavigateParentDirectory() = viewModel.navigateParentDirectory()
                         override fun onOpenFileEntry(entry: FileEntryItem) = viewModel.openFileEntry(entry)
                         override fun onRecenterHead() = viewModel.headTracker.recenter()
@@ -309,8 +364,13 @@ class MainActivity : ComponentActivity() {
                         override fun onSaveScriptText(text: String) { viewModel.saveScriptText(text) }
                         override fun onSavePulseBest(score: Int) { viewModel.savePulseBest(score) }
                         override fun onSaveTargetBest(score: Int) { viewModel.saveTargetBest(score) }
+                        override fun onSaveZombieBest(score: Int) { viewModel.saveZombieBest(score) }
+                        override fun onSaveKatanaBest(score: Int) { viewModel.saveKatanaBest(score) }
+                        override fun onSaveSpaceBest(score: Int) { viewModel.saveSpaceBest(score) }
                         override fun onSelectEnvironment(env: RoomEnvironment) { viewModel.selectEnvironment(env) }
                         override fun onOpenApp(appType: VirtualAppType) = viewModel.windowManager.openApp(appType)
+                        override fun onCloseWindowByType(appType: VirtualAppType) =
+                            viewModel.closeWindowByType(appType)
                         override fun onToggleRecording() {
                             if (viewModel.uiState.value.isRecording) {
                                 viewModel.setRecordingStatus(false, "Recording stopped.")
@@ -608,12 +668,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val state = viewModel.uiState.value
-        val inGazeFallback = state.settings.gazeFallbackEnabled &&
-            state.handSnapshot.leftHand == null &&
-            state.handSnapshot.rightHand == null
+        val volumeClickAllowed = state.settings.volumeButtonClickEnabled && !state.workspace.cinema.active
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
             keyCode == KeyEvent.KEYCODE_BUTTON_A ||
-            (keyCode == KeyEvent.KEYCODE_VOLUME_UP && inGazeFallback && !state.workspace.cinema.active)
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP && volumeClickAllowed)
         ) {
             viewModel.gestureProcessor.requestExternalClick()
             return true
@@ -875,13 +933,20 @@ private fun MixedRealityUiState.toAppData(): SpatialAppData = SpatialAppData(
     permissions = PermissionSnapshot(
         cameraGranted = hasCameraPermission,
         mediaGranted = hasMediaPermission,
-        installPackagesGranted = hasInstallPermission
+        installPackagesGranted = hasInstallPermission,
+        locationGranted = hasLocationPermission,
+        microphoneGranted = hasMicPermission
     ),
     activeSensorLabel = activeSensorLabel,
     noteText = persistedData.noteText,
     scriptText = persistedData.scriptText,
     pulseBestScore = persistedData.pulseCatchBestScore,
     targetBestScore = persistedData.targetStrikeBestScore,
+    zombieBestScore = persistedData.zombieBestScore,
+    katanaBestScore = persistedData.katanaBestScore,
+    spaceBestScore = persistedData.spaceBestScore,
+    pinnedAppIds = persistedData.pinnedAppIds,
+    recentAppIds = persistedData.recentAppIds,
     isRecording = isRecording,
     recordingStatusMessage = recordingStatusMessage,
     updateState = updateState

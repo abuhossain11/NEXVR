@@ -21,12 +21,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PanTool
+import androidx.compose.material.icons.rounded.RemoveRedEye
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Visibility
@@ -52,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +62,7 @@ import com.nexvr.app.BuildConfig
 import com.nexvr.app.config.ApiConfig
 import com.nexvr.app.data.model.NexVrSettings
 import com.nexvr.app.data.model.PerformancePreset
+import com.nexvr.app.data.model.RoomEnvironment
 import com.nexvr.app.i18n.AppLanguage
 import com.nexvr.app.mr.spatial.VirtualAppType
 import com.nexvr.app.ui.theme.NexBlack
@@ -78,11 +82,22 @@ import java.util.Locale
 data class PermissionSnapshot(
     val cameraGranted: Boolean,
     val mediaGranted: Boolean,
-    val installPackagesGranted: Boolean
+    val installPackagesGranted: Boolean,
+    val locationGranted: Boolean = false,
+    val microphoneGranted: Boolean = false
 )
 
+private enum class SettingsTab(val label: String, val icon: ImageVector) {
+    SCREEN_AND_LOOK("Screen and look", Icons.Rounded.Visibility),
+    HAND_AND_CLICK("Hand and click", Icons.Rounded.PanTool),
+    MOUSE_AND_CONTROLLER("Mouse and controller", Icons.Rounded.Gamepad),
+    LENS("Lens", Icons.Rounded.RemoveRedEye),
+    BATTERY_AND_VOICE("Battery and voice", Icons.Rounded.BatteryChargingFull),
+    LANGUAGE("Language", Icons.Rounded.Language)
+}
+
 @Composable
-fun SpatialBatashSettingsPanel(
+fun SpatialSettingsPanel(
     settings: NexVrSettings,
     activeSensorLabel: String,
     permissions: PermissionSnapshot,
@@ -90,323 +105,433 @@ fun SpatialBatashSettingsPanel(
     onRequestCameraSettings: () -> Unit,
     onRequestMediaPermissions: () -> Unit,
     onRequestInstallPermission: () -> Unit,
+    onRequestLocationPermission: () -> Unit,
+    onRequestMicrophonePermission: () -> Unit,
     onResetWindowPositions: () -> Unit,
+    onSelectEnvironment: (RoomEnvironment) -> Unit,
     onOpenApp: (VirtualAppType) -> Unit,
     onUpdate: ((SettingsMutator) -> Unit) -> Unit,
     onReset: () -> Unit
 ) {
+    var activeTab by remember { mutableStateOf(SettingsTab.SCREEN_AND_LOOK) }
     var showLensWizard by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Headset vs Non-Headset Quick Mode
-        SettingsGroupHeader("Headset & Viewing Mode", NexCyan)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            Button(
-                onClick = { onUpdate { it.setVrMode(true) } },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (settings.vrModeEnabled) NexCyan else NexSurfaceElevated,
-                    contentColor = if (settings.vrModeEnabled) NexBlack else NexTextPrimary
-                ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Start VR with Headset", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
-            Button(
-                onClick = { onUpdate { it.setVrMode(false) } },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (!settings.vrModeEnabled) NexPurple else NexSurfaceElevated,
-                    contentColor = NexTextPrimary
-                ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Use Without Headset", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        // BatashVR Display, Optics & Calibration
-        SettingsGroupHeader("Optics & Calibration", NexCyan)
-        SettingSliderRow(
-            label = "Screen Light",
-            valueText = "${(settings.screenLight * 100).toInt()}%",
-            value = settings.screenLight,
-            range = 0.35f..1.0f
-        ) { v -> onUpdate { it.setScreenLight(v) } }
-
-        SettingSliderRow(
-            label = "Distance Between Lenses",
-            valueText = "${settings.ipdMm.toInt()} mm",
-            value = settings.ipdMm,
-            range = 55f..75f
-        ) { v -> onUpdate { it.setIpdMm(v) } }
-
-        SettingSliderRow(
-            label = "Screen to Lens Distance",
-            valueText = "${settings.screenToLensMm.toInt()} mm",
-            value = settings.screenToLensMm,
-            range = 35f..80f
-        ) { v -> onUpdate { it.setScreenToLensMm(v) } }
-
-        SettingToggleRow("Straightening Edges (Lens Warp)", settings.barrelDistortionEnabled) { v ->
-            onUpdate { it.setBarrelDistortion(v) }
-        }
-        if (settings.barrelDistortionEnabled) {
-            SettingSliderRow(
-                label = "Straightening Edges Strength",
-                valueText = String.format(Locale.US, "%.2f", settings.edgeStraightening),
-                value = settings.edgeStraightening,
-                range = 0.0f..0.32f
-            ) { v -> onUpdate { it.setEdgeStraightening(v) } }
-        }
-
-        SettingSliderRow(
-            label = "Size of the Room (Window Distance)",
-            valueText = String.format(Locale.US, "%.2f m", settings.windowDistanceMeters),
-            value = settings.windowDistanceMeters,
-            range = 1.2f..3.2f
-        ) { v -> onUpdate { it.setWindowDistance(v) } }
-
-        SettingSliderRow(
-            label = "Window Scale",
-            valueText = "${(settings.windowScale * 100).toInt()}%",
-            value = settings.windowScale,
-            range = 0.65f..1.15f
-        ) { v -> onUpdate { it.setWindowScale(v) } }
-
-        SettingSliderRow(
-            label = "Interface Horizontal X",
-            valueText = String.format(Locale.US, "%+.2f", settings.interfaceOffsetX),
-            value = settings.interfaceOffsetX,
-            range = -0.15f..0.15f
-        ) { v -> onUpdate { it.setInterfaceOffsetX(v) } }
-
-        SettingSliderRow(
-            label = "Interface Vertical Y",
-            valueText = String.format(Locale.US, "%+.2f", settings.interfaceOffsetY),
-            value = settings.interfaceOffsetY,
-            range = -0.15f..0.15f
-        ) { v -> onUpdate { it.setInterfaceOffsetY(v) } }
-
-        SettingSliderRow(
-            label = "Text Sharpness",
-            valueText = String.format(Locale.US, "%.2fx", settings.textSharpness),
-            value = settings.textSharpness,
-            range = 0.85f..1.25f
-        ) { v -> onUpdate { it.setTextSharpness(v) } }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(
-                onClick = { showLensWizard = !showLensWizard },
-                border = BorderStroke(1.dp, NexCyan),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(if (showLensWizard) "Hide Lens Setup" else "Interactive Lens Setup", fontSize = 10.sp, color = NexCyan)
-            }
-            OutlinedButton(
-                onClick = onResetWindowPositions,
-                border = BorderStroke(1.dp, NexBorder),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text("Center Windows", fontSize = 10.sp, color = NexTextSecondary)
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Horizontal Tab Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NexSurfaceElevated.copy(alpha = 0.72f))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            SettingsTab.entries.forEach { tab ->
+                val selected = activeTab == tab
+                Surface(
+                    color = if (selected) NexCyan.copy(alpha = 0.24f) else NexBlack.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (selected) NexCyan else NexBorder),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { activeTab = tab }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            tab.icon,
+                            contentDescription = null,
+                            tint = if (selected) NexCyan else NexTextSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            tab.label,
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) NexCyan else NexTextPrimary
+                        )
+                    }
+                }
             }
         }
 
-        if (showLensWizard) {
-            Surface(
-                color = NexBlack,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, NexCyan.copy(alpha = 0.55f))
-            ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            when (activeTab) {
+                SettingsTab.SCREEN_AND_LOOK -> {
+                    SettingsGroupHeader("Screen and look", NexCyan)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { onUpdate { it.setVrMode(true) } },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (settings.vrModeEnabled) NexCyan else NexSurfaceElevated,
+                                contentColor = if (settings.vrModeEnabled) NexBlack else NexTextPrimary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Start VR with Headset", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = { onUpdate { it.setVrMode(false) } },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (!settings.vrModeEnabled) NexPurple else NexSurfaceElevated,
+                                contentColor = NexTextPrimary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Use Without Headset", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    SettingSliderRow(
+                        label = "Screen light",
+                        valueText = "${(settings.screenLight * 100).toInt()}%",
+                        value = settings.screenLight,
+                        range = 0.35f..1.0f
+                    ) { v -> onUpdate { it.setScreenLight(v) } }
+
+                    SettingSliderRow(
+                        label = "Text sharpness",
+                        valueText = String.format(Locale.US, "%.2fx", settings.textSharpness),
+                        value = settings.textSharpness,
+                        range = 0.85f..1.25f
+                    ) { v -> onUpdate { it.setTextSharpness(v) } }
+
+                    SettingSliderRow(
+                        label = "Soften the screen's pixels",
+                        valueText = "${(settings.pixelSoftening * 100).toInt()}%",
+                        value = settings.pixelSoftening,
+                        range = 0.0f..0.75f
+                    ) { v -> onUpdate { it.setPixelSoftening(v) } }
+
+                    SettingToggleRow("Liquid glass", settings.liquidGlassEnabled) { v ->
+                        onUpdate { it.setLiquidGlassEnabled(v) }
+                    }
+                    SettingToggleRow("Start in a scene", settings.startInScene) { v ->
+                        onUpdate { it.setStartInScene(v) }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        RoomEnvironment.entries.forEach { env ->
+                            val sel = settings.roomEnvironment == env
+                            Surface(
+                                color = if (sel) NexCyan.copy(alpha = 0.24f) else NexBlack,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (sel) NexCyan else NexBorder),
+                                modifier = Modifier.clickable { onSelectEnvironment(env) }
+                            ) {
+                                Text(
+                                    env.label,
+                                    fontSize = 9.5.sp,
+                                    color = if (sel) NexCyan else NexTextSecondary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    SettingSliderRow(
+                        label = "Window distance",
+                        valueText = String.format(Locale.US, "%.2f m", settings.windowDistanceMeters),
+                        value = settings.windowDistanceMeters,
+                        range = 1.2f..3.2f
+                    ) { v -> onUpdate { it.setWindowDistance(v) } }
+
+                    SettingSliderRow(
+                        label = "3D window curve",
+                        valueText = "${(settings.windowCurveStrength * 100).toInt()}%",
+                        value = settings.windowCurveStrength,
+                        range = 0.0f..1.0f
+                    ) { v -> onUpdate { it.setWindowCurveStrength(v) } }
+                }
+
+                SettingsTab.HAND_AND_CLICK -> {
+                    SettingsGroupHeader("Hand and click", NexCyan)
+                    SettingToggleRow("Point with hand", settings.handTrackingEnabled) { v ->
+                        onUpdate { it.setHandTracking(v) }
+                    }
+                    SettingToggleRow("Flashlight on (better hand visibility)", settings.flashlightEnabled) { v ->
+                        onUpdate { it.setFlashlightEnabled(v) }
+                    }
+                    SettingToggleRow("Click by looking (hands-free)", settings.gazeFallbackEnabled) { v ->
+                        onUpdate { it.setGazeFallbackEnabled(v) }
+                    }
+                    if (settings.gazeFallbackEnabled) {
+                        SettingSliderRow(
+                            label = "Gaze dwell time",
+                            valueText = "${settings.gazeDwellMs} ms",
+                            value = settings.gazeDwellMs.toFloat(),
+                            range = 650f..2200f
+                        ) { v -> onUpdate { it.setGazeDwellMs(v.toLong()) } }
+                    }
+                    SettingToggleRow("Click with volume button", settings.volumeButtonClickEnabled) { v ->
+                        onUpdate { it.setVolumeButtonClickEnabled(v) }
+                    }
+                    SettingToggleRow("Open palm shows menu", settings.openPalmMenuEnabled) { v ->
+                        onUpdate { it.setOpenPalmMenuEnabled(v) }
+                    }
+                    SettingToggleRow("Show real hand", settings.showHandSkeleton) { v ->
+                        onUpdate { it.setShowHandSkeleton(v) }
+                    }
+                    SettingToggleRow("Pointer reticle visible", settings.pointerVisible) { v ->
+                        onUpdate { it.setPointerVisible(v) }
+                    }
+                    SettingToggleRow("Mirror hand X", settings.mirrorHandX) { v ->
+                        onUpdate { it.setMirrorHandX(v) }
+                    }
+                    SettingToggleRow("Two-hand pinch resize", settings.twoHandResizeEnabled) { v ->
+                        onUpdate { it.setTwoHandResize(v) }
+                    }
+                    SettingSliderRow(
+                        label = "Pinch sensitivity",
+                        valueText = String.format(Locale.US, "%.2f", settings.pinchThreshold),
+                        value = settings.pinchThreshold,
+                        range = 0.22f..0.52f
+                    ) { v -> onUpdate { it.setPinchThreshold(v) } }
+                }
+
+                SettingsTab.MOUSE_AND_CONTROLLER -> {
+                    SettingsGroupHeader("Mouse and controller", NexPurple)
                     Text(
-                        "Align the cyan and purple markers in your VR headset until they overlap comfortably in the center.",
+                        "Bluetooth/USB mice, DPAD remotes, and game controllers (A / DPAD Center) work automatically inside the VR cursor.",
                         fontSize = 10.sp,
                         color = NexTextSecondary
                     )
-                    Canvas(modifier = Modifier.fillMaxWidth().height(42.dp)) {
-                        val cy = size.height * 0.5f
-                        val cx = size.width * 0.5f
-                        val spread = (settings.ipdMm - 63f) * 2.4f
-                        drawCircle(NexCyan, radius = 12f, center = Offset(cx - spread, cy))
-                        drawCircle(NexPurple, radius = 12f, center = Offset(cx + spread, cy))
-                        drawCircle(Color.White, radius = 3f, center = Offset(cx, cy))
+                    Text("Active IMU: $activeSensorLabel", fontSize = 10.sp, color = NexCyan)
+                    SettingToggleRow("Head movement tracking", settings.headTrackingEnabled) { v ->
+                        onUpdate { it.setHeadTracking(v) }
+                    }
+                    SettingToggleRow("Head-anchored spatial UI", settings.headAnchorUiEnabled) { v ->
+                        onUpdate { it.setHeadAnchorUi(v) }
                     }
                     SettingSliderRow(
-                        label = "Align Lens Spacing",
+                        label = "Gyroscope sensitivity",
+                        valueText = String.format(Locale.US, "%.2fx", settings.gyroSensitivity),
+                        value = settings.gyroSensitivity,
+                        range = 0.3f..2.5f
+                    ) { v -> onUpdate { it.setGyroSensitivity(v) } }
+                    SettingSliderRow(
+                        label = "Pointer smoothing",
+                        valueText = "${(settings.pointerSmoothing * 100).toInt()}%",
+                        value = settings.pointerSmoothing,
+                        range = 0.15f..0.85f
+                    ) { v -> onUpdate { it.setPointerSmoothing(v) } }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onRecenter, border = BorderStroke(1.dp, NexCyan)) {
+                            Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = NexCyan, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Recenter View", fontSize = 10.sp, color = NexCyan)
+                        }
+                        OutlinedButton(onClick = onResetWindowPositions, border = BorderStroke(1.dp, NexBorder)) {
+                            Text("Reset Window Layout", fontSize = 10.sp, color = NexTextSecondary)
+                        }
+                    }
+                }
+
+                SettingsTab.LENS -> {
+                    SettingsGroupHeader("Lens & Optical Calibration", NexCyan)
+                    SettingSliderRow(
+                        label = "Distance between lenses (IPD)",
                         valueText = "${settings.ipdMm.toInt()} mm",
                         value = settings.ipdMm,
                         range = 55f..75f
                     ) { v -> onUpdate { it.setIpdMm(v) } }
+
+                    SettingSliderRow(
+                        label = "Screen to lens distance",
+                        valueText = "${settings.screenToLensMm.toInt()} mm",
+                        value = settings.screenToLensMm,
+                        range = 35f..80f
+                    ) { v -> onUpdate { it.setScreenToLensMm(v) } }
+
+                    SettingToggleRow("Straightening edges (barrel warp)", settings.barrelDistortionEnabled) { v ->
+                        onUpdate { it.setBarrelDistortion(v) }
+                    }
+                    if (settings.barrelDistortionEnabled) {
+                        SettingSliderRow(
+                            label = "Edge straightening strength",
+                            valueText = String.format(Locale.US, "%.2f", settings.edgeStraightening),
+                            value = settings.edgeStraightening,
+                            range = 0.0f..0.32f
+                        ) { v -> onUpdate { it.setEdgeStraightening(v) } }
+                    }
+
+                    OutlinedButton(
+                        onClick = { showLensWizard = !showLensWizard },
+                        border = BorderStroke(1.dp, NexCyan),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(if (showLensWizard) "Hide Lens Setup" else "Interactive 2-Mark Lens Setup", fontSize = 10.sp, color = NexCyan)
+                    }
+
+                    if (showLensWizard) {
+                        Surface(
+                            color = NexBlack,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, NexCyan.copy(alpha = 0.55f))
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "Overlap the cyan and purple targets comfortably while looking through your headset.",
+                                    fontSize = 10.sp,
+                                    color = NexTextSecondary
+                                )
+                                Canvas(modifier = Modifier.fillMaxWidth().height(40.dp)) {
+                                    val cy = size.height * 0.5f
+                                    val cx = size.width * 0.5f
+                                    val spread = (settings.ipdMm - 63f) * 2.4f
+                                    drawCircle(NexCyan, radius = 12f, center = Offset(cx - spread, cy))
+                                    drawCircle(NexPurple, radius = 12f, center = Offset(cx + spread, cy))
+                                    drawCircle(Color.White, radius = 3f, center = Offset(cx, cy))
+                                }
+                            }
+                        }
+                    }
+
+                    SettingSliderRow(
+                        label = "Passthrough zoom",
+                        valueText = String.format(Locale.US, "%.2fx", settings.passthroughZoom),
+                        value = settings.passthroughZoom,
+                        range = 0.75f..1.6f
+                    ) { v -> onUpdate { it.setPassthroughZoom(v) } }
+
+                    SettingSliderRow(
+                        label = "Background dimming",
+                        valueText = "${(settings.passthroughDimming * 100).toInt()}%",
+                        value = settings.passthroughDimming,
+                        range = 0f..0.85f
+                    ) { v -> onUpdate { it.setPassthroughDimming(v) } }
+                }
+
+                SettingsTab.BATTERY_AND_VOICE -> {
+                    SettingsGroupHeader("Battery and voice", NexPurple)
+                    SettingToggleRow("Save battery (low-power shader pass)", settings.saveBattery) { v ->
+                        onUpdate { it.setSaveBattery(v) }
+                    }
+                    SettingToggleRow("Camera sleep during film", settings.cameraSleepDuringFilm) { v ->
+                        onUpdate { it.setCameraSleepDuringFilm(v) }
+                    }
+                    SettingToggleRow("Hide pointer during cinema playback", settings.cinemaHidePointer) { v ->
+                        onUpdate { it.setCinemaHidePointer(v) }
+                    }
+
+                    SettingSliderRow(
+                        label = "Cinema screen size",
+                        valueText = "${(settings.cinemaScreenSize * 100).toInt()}%",
+                        value = settings.cinemaScreenSize,
+                        range = 0.60f..1.50f
+                    ) { v -> onUpdate { it.setCinemaScreenSize(v) } }
+
+                    SettingSliderRow(
+                        label = "Cinema screen distance",
+                        valueText = String.format(Locale.US, "%.1f m", settings.cinemaScreenDistance),
+                        value = settings.cinemaScreenDistance,
+                        range = 2.0f..5.0f
+                    ) { v -> onUpdate { it.setCinemaScreenDistance(v) } }
+
+                    SettingsGroupHeader("Voice & Permissions", NexCyan)
+                    PermissionStatusRow("Microphone (Voice Keyboard)", permissions.microphoneGranted, if (permissions.microphoneGranted) "Ready for voice typing" else "Tap to grant") {
+                        if (!permissions.microphoneGranted) onRequestMicrophonePermission()
+                    }
+                    PermissionStatusRow("GPS Location (Compass)", permissions.locationGranted, if (permissions.locationGranted) "Ready for GPS" else "Tap to grant") {
+                        if (!permissions.locationGranted) onRequestLocationPermission()
+                    }
+                    PermissionStatusRow("Rear Camera", permissions.cameraGranted, if (permissions.cameraGranted) "Granted" else "Tap to enable") {
+                        if (!permissions.cameraGranted) onRequestCameraSettings()
+                    }
+                    PermissionStatusRow("Media & Photos", permissions.mediaGranted, if (permissions.mediaGranted) "Ready" else "Tap to grant") {
+                        if (!permissions.mediaGranted) onRequestMediaPermissions()
+                    }
+                    PermissionStatusRow("Install App Updates", permissions.installPackagesGranted, if (permissions.installPackagesGranted) "Allowed" else "Tap to allow") {
+                        if (!permissions.installPackagesGranted) onRequestInstallPermission()
+                    }
+                }
+
+                SettingsTab.LANGUAGE -> {
+                    SettingsGroupHeader("Language", NexCyan)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AppLanguage.entries.forEach { lang ->
+                            val selected = settings.appLanguage == lang
+                            Surface(
+                                color = if (selected) NexCyan.copy(alpha = 0.24f) else NexBlack,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (selected) NexCyan else NexBorder),
+                                modifier = Modifier.clickable { onUpdate { it.setLanguage(lang) } }
+                            ) {
+                                Text(
+                                    text = lang.displayName,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) NexCyan else NexTextSecondary,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsGroupHeader("Help, Updates & About", NexPurple)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { onOpenApp(VirtualAppType.TUTORIAL) },
+                            border = BorderStroke(1.dp, NexCyan),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.School, contentDescription = null, tint = NexCyan, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Tutorial", fontSize = 10.sp, color = NexCyan)
+                        }
+                        OutlinedButton(
+                            onClick = { onOpenApp(VirtualAppType.UPDATES) },
+                            border = BorderStroke(1.dp, NexPurple),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = NexPurple, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Updates", fontSize = 10.sp, color = NexPurple)
+                        }
+                        OutlinedButton(
+                            onClick = { onOpenApp(VirtualAppType.ABOUT) },
+                            border = BorderStroke(1.dp, NexBorder),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Info, contentDescription = null, tint = NexTextPrimary, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("About", fontSize = 10.sp, color = NexTextPrimary)
+                        }
+                    }
+
+                    Button(
+                        onClick = onReset,
+                        colors = ButtonDefaults.buttonColors(containerColor = NexError.copy(alpha = 0.22f), contentColor = NexError),
+                        border = BorderStroke(1.dp, NexError)
+                    ) {
+                        Text("Reset Settings", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    }
                 }
             }
-        }
-
-        // Power, Battery & Camera Sleep
-        SettingsGroupHeader("Power, Cinema & Battery", NexPurple)
-        SettingToggleRow("Camera Sleep During Film", settings.cameraSleepDuringFilm) { v ->
-            onUpdate { it.setCameraSleepDuringFilm(v) }
-        }
-        SettingToggleRow("Save Battery", settings.saveBattery) { v ->
-            onUpdate { it.setSaveBattery(v) }
-        }
-        SettingToggleRow("Hide Pointer in Cinema Mode", settings.cinemaHidePointer) { v ->
-            onUpdate { it.setCinemaHidePointer(v) }
-        }
-        SettingSliderRow(
-            label = "Cinema Screen Size",
-            valueText = "${(settings.cinemaScreenSize * 100).toInt()}%",
-            value = settings.cinemaScreenSize,
-            range = 0.60f..1.50f
-        ) { v -> onUpdate { it.setCinemaScreenSize(v) } }
-        SettingSliderRow(
-            label = "Cinema Distance",
-            valueText = String.format(Locale.US, "%.1f m", settings.cinemaScreenDistance),
-            value = settings.cinemaScreenDistance,
-            range = 2.0f..5.0f
-        ) { v -> onUpdate { it.setCinemaScreenDistance(v) } }
-
-        // Language Selection
-        SettingsGroupHeader("Language", NexCyan)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            AppLanguage.entries.forEach { lang ->
-                val selected = settings.appLanguage == lang
-                Surface(
-                    color = if (selected) NexCyan.copy(alpha = 0.24f) else NexBlack,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, if (selected) NexCyan else NexBorder),
-                    modifier = Modifier.clickable { onUpdate { it.setLanguage(lang) } }
-                ) {
-                    Text(
-                        text = lang.displayName,
-                        fontSize = 10.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selected) NexCyan else NexTextSecondary,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                    )
-                }
-            }
-        }
-
-        // Two-Hand Tracking, Gaze Fallback & Camera Calibration
-        SettingsGroupHeader("Interaction, Gaze & Camera", NexPurple)
-        SettingToggleRow("Hand Tracking", settings.handTrackingEnabled) { v -> onUpdate { it.setHandTracking(v) } }
-        SettingToggleRow("Gaze Reticle Fallback (No Hands)", settings.gazeFallbackEnabled) { v -> onUpdate { it.setGazeFallbackEnabled(v) } }
-        if (settings.gazeFallbackEnabled) {
-            SettingSliderRow(
-                label = "Gaze Dwell Click Time",
-                valueText = "${settings.gazeDwellMs} ms",
-                value = settings.gazeDwellMs.toFloat(),
-                range = 650f..2200f
-            ) { v -> onUpdate { it.setGazeDwellMs(v.toLong()) } }
-        }
-        SettingToggleRow("Show Hand Landmarks", settings.showHandSkeleton) { v -> onUpdate { it.setShowHandSkeleton(v) } }
-        SettingToggleRow("Pointer Dot Visible", settings.pointerVisible) { v -> onUpdate { it.setPointerVisible(v) } }
-        SettingToggleRow("Mirror Hand X Axis", settings.mirrorHandX) { v -> onUpdate { it.setMirrorHandX(v) } }
-        SettingToggleRow("Two-Hand Pinch Resize", settings.twoHandResizeEnabled) { v -> onUpdate { it.setTwoHandResize(v) } }
-        SettingToggleRow("Open-Palm Menu Toggle (Opt-in)", settings.openPalmMenuEnabled) { v -> onUpdate { it.setOpenPalmMenuEnabled(v) } }
-        SettingSliderRow(
-            label = "Pinch Sensitivity",
-            valueText = String.format(Locale.US, "%.2f", settings.pinchThreshold),
-            value = settings.pinchThreshold,
-            range = 0.22f..0.52f
-        ) { v -> onUpdate { it.setPinchThreshold(v) } }
-        SettingToggleRow("Rear Camera Passthrough", settings.passthroughEnabled) { v -> onUpdate { it.setPassthroughEnabled(v) } }
-        SettingSliderRow(
-            label = "Camera Zoom",
-            valueText = String.format(Locale.US, "%.2fx", settings.passthroughZoom),
-            value = settings.passthroughZoom,
-            range = 0.75f..1.6f
-        ) { v -> onUpdate { it.setPassthroughZoom(v) } }
-        SettingSliderRow(
-            label = "Background Dimming",
-            valueText = "${(settings.passthroughDimming * 100).toInt()}%",
-            value = settings.passthroughDimming,
-            range = 0f..0.85f
-        ) { v -> onUpdate { it.setPassthroughDimming(v) } }
-
-        // Sensors
-        SettingsGroupHeader("Sensors ($activeSensorLabel)", NexCyan)
-        SettingToggleRow("Head Movement Tracking", settings.headTrackingEnabled) { v -> onUpdate { it.setHeadTracking(v) } }
-        SettingToggleRow("Head-Anchored UI", settings.headAnchorUiEnabled) { v -> onUpdate { it.setHeadAnchorUi(v) } }
-        OutlinedButton(onClick = onRecenter, border = BorderStroke(1.dp, NexCyan)) {
-            Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = NexCyan, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Recenter View", color = NexCyan, fontSize = 11.sp)
-        }
-
-        // Permission Status
-        SettingsGroupHeader("Permission Status", NexPurple)
-        PermissionStatusRow(
-            "Rear Camera",
-            permissions.cameraGranted,
-            if (permissions.cameraGranted) "Granted for passthrough & hand tracking" else "Tap to open App Permissions"
-        ) {
-            if (!permissions.cameraGranted) onRequestCameraSettings()
-        }
-        PermissionStatusRow("Media & Photos", permissions.mediaGranted, if (permissions.mediaGranted) "Ready" else "Tap to grant") {
-            if (!permissions.mediaGranted) onRequestMediaPermissions()
-        }
-        PermissionStatusRow(
-            "Install App Updates",
-            permissions.installPackagesGranted,
-            if (permissions.installPackagesGranted) "Allowed" else "Tap to allow APK installs"
-        ) {
-            if (!permissions.installPackagesGranted) onRequestInstallPermission()
-        }
-
-        // Tutorial, Updates, About & Reset
-        SettingsGroupHeader("Help, Updates & About", NexCyan)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(
-                onClick = { onOpenApp(VirtualAppType.TUTORIAL) },
-                border = BorderStroke(1.dp, NexCyan),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Rounded.School, contentDescription = null, tint = NexCyan, modifier = Modifier.size(13.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Tutorial", fontSize = 10.sp, color = NexCyan)
-            }
-            OutlinedButton(
-                onClick = { onOpenApp(VirtualAppType.UPDATES) },
-                border = BorderStroke(1.dp, NexPurple),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = NexPurple, modifier = Modifier.size(13.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Updates", fontSize = 10.sp, color = NexPurple)
-            }
-            OutlinedButton(
-                onClick = { onOpenApp(VirtualAppType.ABOUT) },
-                border = BorderStroke(1.dp, NexBorder),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Rounded.Info, contentDescription = null, tint = NexTextPrimary, modifier = Modifier.size(13.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("About", fontSize = 10.sp, color = NexTextPrimary)
-            }
-        }
-
-        Button(
-            onClick = onReset,
-            colors = ButtonDefaults.buttonColors(containerColor = NexError.copy(alpha = 0.22f), contentColor = NexError),
-            border = BorderStroke(1.dp, NexError)
-        ) {
-            Text("Reset Settings", fontWeight = FontWeight.Bold, fontSize = 11.sp)
         }
     }
 }
@@ -420,32 +545,28 @@ fun SpatialTutorialApp(onOpenSettings: () -> Unit) {
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("NEXVR Interactive Tutorial", style = MaterialTheme.typography.titleMedium, color = NexCyan)
+        Text("NexVR Interactive Tutorial", style = MaterialTheme.typography.titleMedium, color = NexCyan)
         TutorialStepCard(
             "1. Look & Pinch to Click",
-            "Point your index finger at any button until the ring cursor highlights it, then touch your thumb and index fingertip together."
+            "Point your index finger at any button until the reticle highlights it, then touch your thumb and index fingertip together."
         )
         TutorialStepCard(
-            "2. Pinch & Hold to Scroll",
-            "Pinch inside any list, gallery, or web page and move your hand up or down smoothly."
+            "2. Gaze & Volume Click Fallback",
+            "No hands in view? Look directly at any control for dwell click or press the phone Volume Up button."
         )
         TutorialStepCard(
-            "3. Move & Resize Windows",
-            "Pinch the white bar under a window (or its top title bar) to move it. Pinch with BOTH hands to resize and reposition."
+            "3. Side-by-Side Curved Windows",
+            "Open two apps (like YouTube + Browser) to tile side-by-side. Use window side buttons to Zoom, Scroll, Recenter, Expand, or Close."
         )
         TutorialStepCard(
-            "4. Open-Palm Menu Gesture",
-            "Hold all fingers open facing the rear camera for ~0.5s to toggle the Main Menu or bring back Cinema Controls."
-        )
-        TutorialStepCard(
-            "5. Cinema Clean Screen",
-            "During movie playback, NEXVR hides the pointer dot and hand skeleton so your theater screen stays spotless. Tap anywhere or hold Open Palm to show controls."
+            "4. 360° Scene Picker & Cinema",
+            "Open Places to pick any 360° world with 'Start in a scene', or launch Cinema to watch in a 3D theater."
         )
         Button(
             onClick = onOpenSettings,
             colors = ButtonDefaults.buttonColors(containerColor = NexCyan, contentColor = NexBlack)
         ) {
-            Text("Open Calibration & Settings", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            Text("Open Settings", fontWeight = FontWeight.Bold, fontSize = 11.sp)
         }
     }
 }
@@ -459,37 +580,30 @@ fun SpatialAboutApp(onOpenUpdates: () -> Unit) {
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("About NEXVR", style = MaterialTheme.typography.titleMedium, color = NexCyan)
+        Text("About NexVR", style = MaterialTheme.typography.titleMedium, color = NexCyan)
         Surface(
             color = NexSurfaceElevated,
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, NexBorder)
         ) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("NEXVR v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})", fontWeight = FontWeight.Bold, color = NexTextPrimary, fontSize = 13.sp)
-                Text("Independent Mixed Reality & Spatial Cinema Launcher for Android", color = NexTextSecondary, fontSize = 11.sp)
-                Text("Developer: Abu Hossain Mahi", fontWeight = FontWeight.SemiBold, color = NexTextPrimary, fontSize = 11.sp)
-                Text("AI Development Assistance: Antigravity, ChatGPT", color = NexTextSecondary, fontSize = 10.sp)
-                Text("GitHub: ${ApiConfig.GITHUB_REPOSITORY_URL}", color = NexCyan, fontSize = 10.sp)
+                Text("NexVR v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})", fontWeight = FontWeight.Bold, color = NexTextPrimary, fontSize = 13.sp)
+                Text("Developer: ${ApiConfig.DEVELOPER_NAME}", fontWeight = FontWeight.SemiBold, color = NexCyan, fontSize = 12.sp)
+                Text("GitHub: ${ApiConfig.GITHUB_REPOSITORY_URL}", color = NexTextSecondary, fontSize = 10.sp)
                 Text("Update API: ${ApiConfig.UPDATE_API_URL}", color = NexTextMuted, fontSize = 9.sp)
             }
         }
         Surface(
             color = NexSurfaceElevated,
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, NexPurple.copy(alpha = 0.45f))
+            border = BorderStroke(1.dp, NexSuccess.copy(alpha = 0.55f))
         ) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Reference & Attribution", fontWeight = FontWeight.Bold, color = NexPurple, fontSize = 12.sp)
+                Text("Support the Developer", fontWeight = FontWeight.Bold, color = NexSuccess, fontSize = 12.sp)
                 Text(
-                    "Interface layout, passthrough concept, and calibration workflow inspired by Batash VR by P-Tanjim (${ApiConfig.REFERENCE_BATASH_URL}).",
-                    color = NexTextSecondary,
-                    fontSize = 10.sp
-                )
-                Text(
-                    "Built independently in Kotlin with Jetpack Compose, CameraX, MediaPipe Hand Landmarker, OpenGL ES 3.0, and Media3 ExoPlayer.",
-                    color = NexTextMuted,
-                    fontSize = 10.sp
+                    "If you want to support the developer, send via ${ApiConfig.SUPPORT_METHODS} to: ${ApiConfig.SUPPORT_NUMBER}",
+                    color = NexTextPrimary,
+                    fontSize = 11.sp
                 )
             }
         }
@@ -499,6 +613,12 @@ fun SpatialAboutApp(onOpenUpdates: () -> Unit) {
         ) {
             Text("Check for Updates", fontWeight = FontWeight.Bold, fontSize = 11.sp)
         }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Idea inspired by BatasAI VR.",
+            color = NexTextMuted,
+            fontSize = 10.sp
+        )
     }
 }
 

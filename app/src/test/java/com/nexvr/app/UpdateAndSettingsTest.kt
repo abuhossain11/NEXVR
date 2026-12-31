@@ -60,12 +60,20 @@ class UpdateAndSettingsTest {
         assertTrue(defaults.cinemaHidePointer)
         assertEquals(AppLanguage.ENGLISH, defaults.appLanguage)
         assertTrue(defaults.screenLight in 0.35f..1.0f)
+        assertTrue(defaults.liquidGlassEnabled)
+        assertFalse(defaults.startInScene)
+        assertFalse(defaults.flashlightEnabled)
+        assertTrue(defaults.volumeButtonClickEnabled)
+        assertEquals(6, com.nexvr.app.data.model.RoomEnvironment.VIRTUAL_SCENES.size)
+        assertEquals("Mahi", ApiConfig.DEVELOPER_NAME)
+        assertEquals("01410160777", ApiConfig.SUPPORT_NUMBER)
 
         AppLanguage.entries.forEach { lang ->
             val s = NexLocalization.forLanguage(lang)
             assertTrue(s.welcomeTitle.isNotBlank())
             assertTrue(s.cinema.isNotBlank())
             assertTrue(s.updates.isNotBlank())
+            assertTrue(s.compass.isNotBlank())
         }
     }
 }

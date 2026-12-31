@@ -41,6 +41,7 @@ class CameraPassthroughController(
     val status: StateFlow<CameraStatus> = _status.asStateFlow()
 
     private var cameraProvider: ProcessCameraProvider? = null
+    private var boundCamera: androidx.camera.core.Camera? = null
     private var previewSurface: Surface? = null
     private var previewUseCase: Preview? = null
     private var imageAnalysisUseCase: ImageAnalysis? = null
@@ -49,6 +50,18 @@ class CameraPassthroughController(
 
     @Volatile
     var targetRotation: Int = Surface.ROTATION_90
+
+    @Volatile
+    var torchEnabled: Boolean = false
+        private set
+
+    fun setTorchEnabled(enabled: Boolean) {
+        torchEnabled = enabled
+        try {
+            boundCamera?.cameraControl?.enableTorch(enabled)
+        } catch (_: Throwable) {
+        }
+    }
 
     fun updateDisplayRotation(rotation: Int) {
         targetRotation = rotation
@@ -151,12 +164,13 @@ class CameraPassthroughController(
 
         try {
             provider.unbindAll()
-            provider.bindToLifecycle(
+            boundCamera = provider.bindToLifecycle(
                 lifecycleOwner,
                 CameraSelector.DEFAULT_BACK_CAMERA,
                 preview,
                 imageAnalysis
             )
+            boundCamera?.cameraControl?.enableTorch(torchEnabled)
         } catch (t: Throwable) {
             isBinding = false
             _status.value = CameraStatus(
@@ -169,6 +183,7 @@ class CameraPassthroughController(
     fun stopCamera() {
         isBinding = false
         boundSurfaceTexture = null
+        boundCamera = null
         try {
             cameraProvider?.unbindAll()
         } catch (_: Throwable) {

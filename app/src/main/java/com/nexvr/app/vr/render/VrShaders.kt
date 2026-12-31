@@ -71,31 +71,55 @@ void main() {
 """
 
     /**
-     * Renders an atmospheric dark futuristic NEXVR theater space around flat/curved cinema screens.
+     * Renders an atmospheric dark 3D movie theater with domed ceiling ribs and aisle glow
+     * (mode 0) or crimson velvet cinema seats & risers (mode 1).
      */
     const val THEATER_FRAGMENT_SHADER = """#version 300 es
 precision mediump float;
 
 in vec2 vUv;
 in vec3 vWorldPos;
+uniform float uSeatPass;
+uniform float uTheaterLight;
 out vec4 fragColor;
 
 void main() {
-    float horizon = 1.0 - smoothstep(0.0, 0.55, abs(vWorldPos.y) / 14.0);
-    vec3 topColor = vec3(0.015, 0.018, 0.042);
-    vec3 horizonGlow = vec3(0.03, 0.055, 0.14) * horizon;
-
-    // Subtle spatial floor grid below eye level
-    float gridMask = 0.0;
-    if (vWorldPos.y < -1.2) {
-        vec2 grid = abs(fract(vWorldPos.xz * 0.45 - 0.5) - 0.5) / 0.045;
-        float line = 1.0 - min(min(grid.x, grid.y), 1.0);
-        float distFade = 1.0 - smoothstep(3.0, 16.0, length(vWorldPos.xz));
-        gridMask = line * distFade * 0.28;
+    if (uSeatPass > 0.5) {
+        if (vUv.x < 0.5) {
+            // Red velvet cinema seat with subtle shoulder highlight
+            float rim = vUv.y;
+            vec3 velvet = mix(vec3(0.22, 0.02, 0.04), vec3(0.68, 0.07, 0.11), rim);
+            fragColor = vec4(velvet * (0.45 + uTheaterLight), 1.0);
+        } else {
+            // Dark theater riser + warm aisle strip near center
+            float aisleGlow = exp(-abs(abs(vWorldPos.x) - 0.85) * 14.0) * 0.55;
+            vec3 col = vec3(0.035, 0.032, 0.048) + vec3(0.95, 0.45, 0.18) * aisleGlow;
+            fragColor = vec4(col, 1.0);
+        }
+        return;
     }
 
-    vec3 neonGrid = vec3(0.0, 0.65, 0.95) * gridMask;
-    fragColor = vec4(topColor + horizonGlow + neonGrid, 1.0);
+    // Domed ceiling ribs & dark auditorium walls
+    vec3 ceiling = vec3(0.022, 0.024, 0.048);
+    if (vWorldPos.y > 0.5) {
+        float azim = atan(vWorldPos.x, vWorldPos.z);
+        float ribs = pow(abs(cos(azim * 8.0)), 14.0) * 0.09;
+        float sconce = exp(-abs(vWorldPos.y - 2.2) * 0.8) * (0.4 + uTheaterLight * 0.8);
+        ceiling += vec3(0.18, 0.14, 0.30) * ribs + vec3(0.26, 0.14, 0.10) * sconce * 0.16;
+    }
+
+    // Warm dim theater carpet aisle lighting below horizon
+    float gridMask = 0.0;
+    if (vWorldPos.y < -1.0) {
+        float aisle = exp(-abs(abs(vWorldPos.x) - 0.9) * 3.5) * 0.18;
+        vec2 tile = abs(fract(vWorldPos.xz * 0.5 - 0.5) - 0.5) / 0.06;
+        float line = 1.0 - min(min(tile.x, tile.y), 1.0);
+        float distFade = 1.0 - smoothstep(3.0, 18.0, length(vWorldPos.xz));
+        gridMask = (line * distFade * 0.12) + aisle * distFade;
+    }
+
+    vec3 glow = vec3(0.85, 0.32, 0.18) * gridMask;
+    fragColor = vec4(ceiling + glow, 1.0);
 }
 """
 

@@ -83,41 +83,21 @@ import kotlin.random.Random
 
 private enum class MiniGameSelection {
     HUB,
-    PULSE_CATCH,
-    NEON_TARGET_STRIKE
+    ZOMBIE_SURVIVAL,
+    KATANA_SLICER,
+    SPACE_SHOOTER
 }
-
-private enum class TargetDifficulty(val label: String, val speedMs: Long, val radius: Float) {
-    EASY("Easy", 1900L, 0.085f),
-    NORMAL("Normal", 1300L, 0.068f),
-    PRO("Pro", 850L, 0.052f)
-}
-
-private data class FallingOrb(
-    val id: Int,
-    var x: Float,
-    var y: Float,
-    val speed: Float,
-    val color: Color,
-    val isHazard: Boolean = false
-)
-
-private data class SpatialTarget(
-    val id: Int,
-    val x: Float,
-    val y: Float,
-    val radius: Float,
-    val color: Color
-)
 
 @Composable
 fun SpatialGamesHubApp(
     handSnapshot: HandTrackingSnapshot,
     gestureState: GestureState,
-    pulseBest: Int,
-    targetBest: Int,
-    onSavePulseBest: (Int) -> Unit,
-    onSaveTargetBest: (Int) -> Unit,
+    zombieBest: Int,
+    katanaBest: Int,
+    spaceBest: Int,
+    onSaveZombieBest: (Int) -> Unit,
+    onSaveKatanaBest: (Int) -> Unit,
+    onSaveSpaceBest: (Int) -> Unit,
     onOpenMarvelHero: () -> Unit
 ) {
     var activeGame by remember { mutableStateOf(MiniGameSelection.HUB) }
@@ -127,65 +107,79 @@ fun SpatialGamesHubApp(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("NEXVR Arcade", style = MaterialTheme.typography.titleLarge, color = NexCyan)
+                Text("NexVR 3D Games Hub", style = MaterialTheme.typography.titleMedium, color = NexCyan)
                 Text(
-                    "Play hand-tracked VR mini-games or launch the 3D Character Showcase.",
+                    "Play with 3D hand tracking, gaze reticle, controller, or touch.",
                     style = MaterialTheme.typography.bodySmall,
                     color = NexTextSecondary
                 )
 
                 GameLaunchCard(
-                    title = "1. Pulse Catch (Hand Tracking)",
-                    description = "Catch glowing energy orbs directly with your tracked Left & Right palms/fingers. Avoid red hazards.",
-                    bestScore = pulseBest,
-                    accent = NexCyan,
-                    onPlay = { activeGame = MiniGameSelection.PULSE_CATCH }
+                    title = "1. Zombie Survival VR",
+                    description = "Defend against advancing 3D zombie waves with headshots, ammo reload & shield HUD.",
+                    bestScore = zombieBest,
+                    accent = NexError,
+                    onPlay = { activeGame = MiniGameSelection.ZOMBIE_SURVIVAL }
                 )
 
                 GameLaunchCard(
-                    title = "2. Neon Target Strike (Point & Pinch)",
-                    description = "Aim your index fingertip at floating targets and pinch to shatter them before time runs out.",
-                    bestScore = targetBest,
-                    accent = NexPurple,
-                    onPlay = { activeGame = MiniGameSelection.NEON_TARGET_STRIKE }
+                    title = "2. Katana Block Slicer (Blade Rush)",
+                    description = "Slice directional glowing blocks over a sunset lake with sky lanterns (River / Lanterns / Storm).",
+                    bestScore = katanaBest,
+                    accent = Color(0xFFF97316),
+                    onPlay = { activeGame = MiniGameSelection.KATANA_SLICER }
+                )
+
+                GameLaunchCard(
+                    title = "3. VR Space Target Shooter",
+                    description = "Blast approaching asteroids & enemy drones across a 360° starfield with laser combos.",
+                    bestScore = spaceBest,
+                    accent = NexCyan,
+                    onPlay = { activeGame = MiniGameSelection.SPACE_SHOOTER }
                 )
 
                 Surface(
                     color = NexSurfaceElevated,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, NexError.copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, NexPurple.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onOpenMarvelHero)
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Marvel 3D Hero Showcase", fontWeight = FontWeight.Bold, color = NexError, fontSize = 14.sp)
-                            Text("Interactive 3D Arachnid Hero in your room", fontSize = 11.sp, color = NexTextSecondary)
+                            Text("Marvel 3D Hero Showcase", fontWeight = FontWeight.Bold, color = NexPurple, fontSize = 12.sp)
+                            Text("Interactive 3D character viewer in your room", fontSize = 10.sp, color = NexTextSecondary)
                         }
-                        Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = NexError)
+                        Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = NexPurple, modifier = Modifier.size(18.dp))
                     }
                 }
             }
         }
-        MiniGameSelection.PULSE_CATCH -> PulseCatchGame(
-            handSnapshot = handSnapshot,
-            bestScore = pulseBest,
-            onSaveBest = onSavePulseBest,
+        MiniGameSelection.ZOMBIE_SURVIVAL -> ZombieSurvivalVrGame(
+            gestureState = gestureState,
+            bestScore = zombieBest,
+            onSaveBest = onSaveZombieBest,
             onBack = { activeGame = MiniGameSelection.HUB }
         )
-        MiniGameSelection.NEON_TARGET_STRIKE -> NeonTargetStrikeGame(
+        MiniGameSelection.KATANA_SLICER -> KatanaBlockSlicerGame(
             gestureState = gestureState,
-            bestScore = targetBest,
-            onSaveBest = onSaveTargetBest,
+            bestScore = katanaBest,
+            onSaveBest = onSaveKatanaBest,
+            onBack = { activeGame = MiniGameSelection.HUB }
+        )
+        MiniGameSelection.SPACE_SHOOTER -> SpaceTargetShooterGame(
+            gestureState = gestureState,
+            bestScore = spaceBest,
+            onSaveBest = onSaveSpaceBest,
             onBack = { activeGame = MiniGameSelection.HUB }
         )
     }

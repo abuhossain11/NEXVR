@@ -6,13 +6,13 @@ import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,9 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,9 +29,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,7 +51,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,17 +61,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexvr.app.data.model.NexVrSettings
-import com.nexvr.app.data.model.RoomEnvironment
 import com.nexvr.app.mr.spatial.SpatialWebSession
 import com.nexvr.app.mr.spatial.SpatialWebViewport
 import com.nexvr.app.ui.theme.NexBlack
@@ -391,84 +393,207 @@ fun SpatialVirtualKeyboardApp(
     onInsertChar: (String) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
-    onCopyBuffer: () -> Unit
+    onCopyBuffer: () -> Unit,
+    onVoiceInput: () -> Unit = {},
+    onSendToBrowser: (String) -> Unit = {}
 ) {
     var caps by remember { mutableStateOf(false) }
+    var showEmoji by remember { mutableStateOf(false) }
+    var kbLangIdx by remember { mutableIntStateOf(0) }
+    val kbLangs = listOf("EN", "BN", "ES", "HI", "AR")
+    val activeLang = kbLangs[kbLangIdx]
 
-    val row1 = listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
-    val row2 = listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")
-    val row3 = listOf("z", "x", "c", "v", "b", "n", "m", ".", ",")
+    val currentWord = remember(bufferText) {
+        bufferText.substringAfterLast(' ').substringAfterLast('\n').lowercase()
+    }
+    val dictionary = remember {
+        listOf(
+            "youtube", "nexvr", "vr", "cinema", "video", "browser", "google", "movie",
+            "search", "hello", "world", "games", "settings", "space", "zombie", "katana",
+            "watch", "open", "music", "galaxy", "sunset", "venice", "compass", "please", "thank"
+        )
+    }
+    val suggestions = remember(currentWord, activeLang) {
+        if (currentWord.isBlank()) {
+            listOf("YouTube", "Google", "VR 360", "Cinema", "Hello")
+        } else {
+            val matches = dictionary.filter { it.startsWith(currentWord) && it != currentWord }.take(4)
+            matches.ifEmpty { listOf(currentWord, "$currentWord vr", "360", "video") }
+        }
+    }
+
+    val rows = remember(activeLang) {
+        when (activeLang) {
+            "BN" -> listOf(
+                listOf("অ", "আ", "ই", "উ", "এ", "ও", "ক", "খ", "গ", "চ"),
+                listOf("ত", "থ", "দ", "ন", "প", "ব", "ভ", "ম", "র"),
+                listOf("ল", "শ", "স", "হ", "া", "ি", "ু", "ে", "ো")
+            )
+            "HI" -> listOf(
+                listOf("अ", "आ", "इ", "उ", "क", "ख", "ग", "च", "ज", "त"),
+                listOf("द", "न", "प", "ब", "म", "य", "र", "ल", "व"),
+                listOf("श", "स", "ह", "ा", "ि", "ु", "े", "ो", "।")
+            )
+            "AR" -> listOf(
+                listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح"),
+                listOf("ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م"),
+                listOf("ئ", "ء", "ؤ", "ر", "لا", "ى", "ة", "و", "ز")
+            )
+            else -> listOf(
+                listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
+                listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
+                listOf("z", "x", "c", "v", "b", "n", "m", ".", ",")
+            )
+        }
+    }
+    val emojis = remember { listOf("😀", "😎", "🔥", "❤️", "👍", "🎉", "🚀", "🎮", "🎬", "✨", "🌟", "👋") }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        // Text preview + Voice Mic + Send
         Surface(
             color = NexBlack,
             shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, NexCyan.copy(alpha = 0.4f)),
+            border = BorderStroke(1.dp, NexCyan.copy(alpha = 0.45f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = bufferText.ifEmpty { "Type with pinch gestures (synced to Notes)..." },
+                    text = bufferText.ifEmpty { "Type, speak, or pick suggestions..." },
                     color = if (bufferText.isEmpty()) NexTextMuted else NexTextPrimary,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton(
-                        onClick = onCopyBuffer,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(24.dp)
-                    ) {
-                        Text("Copy", fontSize = 10.sp, color = NexCyan)
-                    }
-                    OutlinedButton(
-                        onClick = onClear,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(24.dp)
-                    ) {
-                        Text("Clr", fontSize = 10.sp, color = NexTextSecondary)
-                    }
+                IconButton(onClick = onVoiceInput, modifier = Modifier.size(24.dp)) {
+                    Icon(Icons.Rounded.Mic, contentDescription = "Voice Mic", tint = NexCyan, modifier = Modifier.size(15.dp))
+                }
+                IconButton(
+                    onClick = { if (bufferText.isNotBlank()) onSendToBrowser(bufferText.trim()) },
+                    modifier = Modifier.size(24.dp)
+                ) {
+                    Icon(Icons.Rounded.Send, contentDescription = "Search/Send", tint = NexPurple, modifier = Modifier.size(14.dp))
+                }
+                OutlinedButton(
+                    onClick = onCopyBuffer,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(22.dp)
+                ) {
+                    Text("Copy", fontSize = 9.sp, color = NexCyan)
+                }
+                OutlinedButton(
+                    onClick = onClear,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(22.dp)
+                ) {
+                    Text("Clr", fontSize = 9.sp, color = NexTextSecondary)
                 }
             }
         }
 
-        listOf(row1, row2, row3).forEach { row ->
+        // Word Suggestions Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            suggestions.forEach { word ->
+                Surface(
+                    color = NexSurfaceElevated,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, NexCyan.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            val completion = if (currentWord.isNotBlank() && word.lowercase().startsWith(currentWord)) {
+                                word.drop(currentWord.length) + " "
+                            } else {
+                                "$word "
+                            }
+                            onInsertChar(completion)
+                        }
+                ) {
+                    Text(
+                        text = word,
+                        fontSize = 10.sp,
+                        color = NexCyan,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+
+        if (showEmoji) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .weight(2.4f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                row.forEach { ch ->
-                    val label = if (caps) ch.uppercase() else ch
+                emojis.forEach { em ->
                     Surface(
                         color = NexSurfaceElevated,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, NexBorder),
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onInsertChar(label) }
+                            .size(40.dp)
+                            .clickable { onInsertChar(em) }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(label, color = NexTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(em, fontSize = 20.sp)
+                        }
+                    }
+                }
+            }
+        } else {
+            // Curved 3D key rows
+            rows.forEach { row ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val mid = (row.size - 1) * 0.5f
+                    row.forEachIndexed { colIdx, ch ->
+                        val label = if (caps && activeLang in listOf("EN", "ES")) ch.uppercase() else ch
+                        val normOffset = if (mid > 0f) (colIdx - mid) / mid else 0f
+                        Surface(
+                            color = NexSurfaceElevated.copy(alpha = 0.90f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, NexCyan.copy(alpha = 0.30f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    rotationY = -normOffset * 8f
+                                    translationY = normOffset * normOffset * 3f
+                                }
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onInsertChar(label) }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(label, color = NexTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
             }
         }
 
+        // Bottom curved control bar: Lang / Shift / Emoji / Space / Enter / Backspace
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -476,16 +601,47 @@ fun SpatialVirtualKeyboardApp(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Surface(
+                color = NexSurface,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, NexCyan.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .weight(0.9f)
+                    .fillMaxSize()
+                    .clickable { kbLangIdx = (kbLangIdx + 1) % kbLangs.size }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Rounded.Language, contentDescription = "Language", tint = NexCyan, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(2.dp))
+                    Text(activeLang, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = NexCyan)
+                }
+            }
+            Surface(
                 color = if (caps) NexCyan.copy(alpha = 0.25f) else NexSurface,
                 shape = RoundedCornerShape(8.dp),
                 border = BorderStroke(1.dp, if (caps) NexCyan else NexBorder),
                 modifier = Modifier
-                    .weight(1.2f)
+                    .weight(0.9f)
                     .fillMaxSize()
                     .clickable { caps = !caps }
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("SHIFT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NexCyan)
+                    Text("SHIFT", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = NexCyan)
+                }
+            }
+            Surface(
+                color = if (showEmoji) NexPurple.copy(alpha = 0.28f) else NexSurface,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, if (showEmoji) NexPurple else NexBorder),
+                modifier = Modifier
+                    .weight(0.75f)
+                    .fillMaxSize()
+                    .clickable { showEmoji = !showEmoji }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.EmojiEmotions, contentDescription = "Emoji", tint = Color(0xFFFACC15), modifier = Modifier.size(16.dp))
                 }
             }
             Surface(
@@ -493,25 +649,25 @@ fun SpatialVirtualKeyboardApp(
                 shape = RoundedCornerShape(8.dp),
                 border = BorderStroke(1.dp, NexBorder),
                 modifier = Modifier
-                    .weight(3f)
+                    .weight(2.2f)
                     .fillMaxSize()
                     .clickable { onInsertChar(" ") }
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("SPACE", fontSize = 10.sp, color = NexTextSecondary)
+                    Text("SPACE", fontSize = 9.5.sp, color = NexTextSecondary)
                 }
             }
             Surface(
                 color = NexSurfaceElevated,
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, NexBorder),
+                border = BorderStroke(1.dp, NexPurple.copy(alpha = 0.45f)),
                 modifier = Modifier
-                    .weight(1.2f)
+                    .weight(1.0f)
                     .fillMaxSize()
                     .clickable { onInsertChar("\n") }
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("ENTER", fontSize = 10.sp, color = NexPurple, fontWeight = FontWeight.Bold)
+                    Text("ENTER", fontSize = 9.sp, color = NexPurple, fontWeight = FontWeight.Bold)
                 }
             }
             Surface(
@@ -519,12 +675,12 @@ fun SpatialVirtualKeyboardApp(
                 shape = RoundedCornerShape(8.dp),
                 border = BorderStroke(1.dp, NexBorder),
                 modifier = Modifier
-                    .weight(1.2f)
+                    .weight(1.0f)
                     .fillMaxSize()
                     .clickable(onClick = onBackspace)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Backspace", tint = NexTextPrimary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Backspace", tint = NexTextPrimary, modifier = Modifier.size(15.dp))
                 }
             }
         }
@@ -651,72 +807,7 @@ fun SpatialMagnifierApp(
     }
 }
 
-@Composable
-fun SpatialRoomDecorApp(
-    activeEnvironment: RoomEnvironment,
-    onSelectEnvironment: (RoomEnvironment) -> Unit
-) {
-    val gradients = mapOf(
-        RoomEnvironment.MY_ROOM to listOf(Color(0xFF42403E), Color(0xFF282625)),
-        RoomEnvironment.STARRY_NIGHT to listOf(Color(0xFF19224D), Color(0xFF060711)),
-        RoomEnvironment.LAKE_SUNRISE to listOf(Color(0xFFE3A66D), Color(0xFF28486B)),
-        RoomEnvironment.VENICE_SUNSET to listOf(Color(0xFFE6784B), Color(0xFF261847)),
-        RoomEnvironment.CLOUDY_HILLS to listOf(Color(0xFF8CA0B5), Color(0xFF2A3E2D)),
-        RoomEnvironment.PINK_DAWN to listOf(Color(0xFFDF85A8), Color(0xFF2C2250)),
-        RoomEnvironment.SNOWY_FOREST to listOf(Color(0xFF9EB4CC), Color(0xFF2E4362)),
-        RoomEnvironment.OCEAN_SHORE to listOf(Color(0xFF6DAFE0), Color(0xFF0B2B4A)),
-        RoomEnvironment.SKY_MIRROR to listOf(Color(0xFF3E78A8), Color(0xFF101F3E))
-    )
-
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(5),
-        contentPadding = PaddingValues(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize()
-    ) {
-        items(RoomEnvironment.entries) { env ->
-            val selected = env == activeEnvironment
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onSelectEnvironment(env) }
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Color(0xFF3B82F6) else NexBorder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Brush.linearGradient(gradients[env] ?: listOf(NexSurface, NexBlack))),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (env == RoomEnvironment.MY_ROOM) {
-                            Icon(
-                                Icons.Rounded.Home,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = env.label,
-                    fontSize = 9.sp,
-                    color = if (selected) NexCyan else NexTextPrimary,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
+// Scene Picker is now implemented in SpatialUtilitiesExtended.kt via SpatialCircularScenePicker.
 
 @Composable
 fun SpatialClipboardApp() {

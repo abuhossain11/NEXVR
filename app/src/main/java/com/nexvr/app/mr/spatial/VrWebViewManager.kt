@@ -114,6 +114,63 @@ class SpatialWebSession(
         webView.reload()
     }
 
+    fun scrollBy(dyPx: Int) {
+        webView.post { webView.scrollBy(0, dyPx) }
+    }
+
+    fun injectKeyboardText(text: String) {
+        val escaped = text
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\n", "\\n")
+        val js = """
+            (function() {
+                var el = document.activeElement;
+                if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA' && !el.isContentEditable)) {
+                    el = document.querySelector('input[type="search"], input[type="text"], input:not([type]), textarea');
+                    if (el) el.focus();
+                }
+                if (!el) return;
+                if (el.isContentEditable) {
+                    el.innerText = (el.innerText || '') + '$escaped';
+                } else {
+                    var start = el.selectionStart || el.value.length;
+                    var val = el.value || '';
+                    el.value = val.slice(0, start) + '$escaped' + val.slice(start);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            })();
+        """.trimIndent()
+        webView.post { webView.evaluateJavascript(js, null) }
+    }
+
+    fun injectBackspace() {
+        val js = """
+            (function() {
+                var el = document.activeElement;
+                if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+                var val = el.value || '';
+                if (val.length > 0) {
+                    el.value = val.slice(0, -1);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            })();
+        """.trimIndent()
+        webView.post { webView.evaluateJavascript(js, null) }
+    }
+
+    fun submitActiveInput() {
+        val js = """
+            (function() {
+                var el = document.activeElement;
+                if (el && el.form) { el.form.submit(); return; }
+                var btn = document.querySelector('button[type="submit"], #search-icon-legacy');
+                if (btn) btn.click();
+            })();
+        """.trimIndent()
+        webView.post { webView.evaluateJavascript(js, null) }
+    }
+
     fun pause() {
         webView.onPause()
     }

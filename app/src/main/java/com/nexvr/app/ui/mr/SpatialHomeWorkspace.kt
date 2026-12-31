@@ -29,19 +29,24 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Games
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
@@ -55,6 +60,8 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -104,7 +112,9 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private val RefPanelBg = Color(0xDE161A24)
+private val RefLiquidGlassBg = Color(0xA8121B2E)
 private val RefPanelBorder = Color(0x6638BDF8)
+private val RefLiquidBorder = Color(0x997DD3FC)
 private val RefDockBg = Color(0xE2151923)
 
 @Composable
@@ -223,6 +233,20 @@ fun SpatialEyeViewport(
                             onClick = { windowManager.openApp(VirtualAppType.UPDATES) }
                         )
                     }
+                    if (!cfg.dockVisible) {
+                        TopStatusChip(
+                            icon = Icons.Rounded.Apps,
+                            label = "Dock",
+                            active = false,
+                            onClick = { actions.onUpdateSettings { it.setDockVisible(true) } }
+                        )
+                    }
+                    TopStatusChip(
+                        icon = Icons.Rounded.Landscape,
+                        label = cfg.roomEnvironment.label,
+                        active = cfg.roomEnvironment != com.nexvr.app.data.model.RoomEnvironment.MY_ROOM,
+                        onClick = { windowManager.openApp(VirtualAppType.ROOM_DECOR) }
+                    )
                     TopStatusChip(
                         icon = Icons.Rounded.Menu,
                         label = strings.menu,
@@ -298,7 +322,9 @@ fun SpatialEyeViewport(
                 }
             }
 
-            // 4. Open Floating Windows (with [X] close, [<] back navigation, and [=====] drag pill)
+            // 4. Open Floating Curved Windows (side-by-side capable, per-window side controls, Liquid Glass)
+            val panelBg = if (cfg.liquidGlassEnabled) RefLiquidGlassBg else RefPanelBg
+            val panelBorder = if (cfg.liquidGlassEnabled) RefLiquidBorder else RefPanelBorder
             workspaceState.windows
                 .sortedBy { it.zOrder }
                 .forEach { win ->
@@ -306,16 +332,48 @@ fun SpatialEyeViewport(
                         planePointerX in win.x..(win.x + win.width) &&
                         planePointerY in win.y..(win.y + win.height + 0.08f)
 
+                    val winCenterNorm = (win.x + win.width * 0.5f) - 0.5f
+                    val curveAngleY = -winCenterNorm * (cfg.windowCurveStrength * 26f)
+
                     SpatialWindowFrame(
                         window = win,
                         isActive = win.id == workspaceState.activeWindowId,
                         isHovered = hovered,
+                        panelBg = panelBg,
+                        panelBorder = panelBorder,
+                        curveAngleY = curveAngleY,
                         parentWidthPx = boxWidthPx,
                         parentHeightPx = boxHeightPx,
                         uiScale = effectiveScale,
                         onFocus = { windowManager.focusWindow(win.id) },
                         onClose = { windowManager.closeWindow(win.id) },
-                        onBack = { windowManager.navigateBack(win.id) },
+                        onBack = {
+                            when (win.appType) {
+                                VirtualAppType.BROWSER -> if (browserSession.state.value.canGoBack) browserSession.goBack() else windowManager.navigateBack(win.id)
+                                VirtualAppType.YOUTUBE -> if (youtubeSession.state.value.canGoBack) youtubeSession.goBack() else windowManager.navigateBack(win.id)
+                                else -> windowManager.navigateBack(win.id)
+                            }
+                        },
+                        onZoomIn = { windowManager.zoomWindowBy(win.id, 0.10f) },
+                        onZoomOut = { windowManager.zoomWindowBy(win.id, -0.10f) },
+                        onScrollUp = {
+                            when (win.appType) {
+                                VirtualAppType.BROWSER -> browserSession.scrollBy(-220)
+                                VirtualAppType.YOUTUBE -> youtubeSession.scrollBy(-220)
+                                VirtualAppType.TRANSLATE -> translateSession.scrollBy(-220)
+                                else -> Unit
+                            }
+                        },
+                        onScrollDown = {
+                            when (win.appType) {
+                                VirtualAppType.BROWSER -> browserSession.scrollBy(220)
+                                VirtualAppType.YOUTUBE -> youtubeSession.scrollBy(220)
+                                VirtualAppType.TRANSLATE -> translateSession.scrollBy(220)
+                                else -> Unit
+                            }
+                        },
+                        onRecenter = { windowManager.recenterWindow(win.id) },
+                        onToggleExpand = { windowManager.toggleExpandWindow(win.id) },
                         onTouchDrag = { dx, dy -> windowManager.moveWindowBy(win.id, dx, dy) },
                         onTouchResize = { dw, dh -> windowManager.resizeWindowBy(win.id, dw, dh) }
                     ) {
@@ -335,31 +393,50 @@ fun SpatialEyeViewport(
                     }
                 }
 
-            // 5. Main Floating Menu (Work / Explore / Phone & System / Files & App)
+            // 5. Main Floating Menu (3D Grid Launcher)
             if (workspaceState.isDashboardVisible) {
                 MainFloatingMenuPanel(
                     strings = strings,
+                    panelBg = if (cfg.liquidGlassEnabled) RefLiquidGlassBg else RefPanelBg,
+                    panelBorder = if (cfg.liquidGlassEnabled) RefLiquidBorder else RefPanelBorder,
                     textSharpness = cfg.textSharpness,
                     gazeMode = gestureState.gazeActive,
                     onOpenApp = { app -> windowManager.openApp(app) },
                     onExitApp = onExitApp,
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(top = 18.dp, bottom = 42.dp)
+                        .padding(top = 18.dp, bottom = 50.dp)
                 )
             }
 
-            // 6. Floating Bottom Application Dock (7 icons: YouTube, Browser, Cinema, Clipboard, Translate, Apps, More)
-            BottomApplicationDock(
-                strings = strings,
-                menuOpen = workspaceState.isDashboardVisible,
-                onOpenApp = { app -> windowManager.openApp(app) },
-                onOpenCinema = { windowManager.enterCinemaMode() },
-                onToggleMore = { windowManager.toggleDashboard() },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp)
-            )
+            // 6. Floating Glassmorphic Bottom Dock (Time, REC, YouTube, Browser, Cinema, Games, Apps, More, Close, Drag Handle)
+            if (cfg.dockVisible) {
+                val dockOffXPx = (cfg.dockOffsetX * boxWidthPx).roundToInt()
+                val dockOffYPx = (cfg.dockOffsetY * boxHeightPx).roundToInt()
+                BottomApplicationDock(
+                    strings = strings,
+                    clockText = clockText,
+                    isRecording = appData.isRecording,
+                    liquidGlass = cfg.liquidGlassEnabled,
+                    menuOpen = workspaceState.isDashboardVisible,
+                    parentWidthPx = boxWidthPx,
+                    parentHeightPx = boxHeightPx,
+                    onOpenApp = { app -> windowManager.openApp(app) },
+                    onOpenCinema = { windowManager.enterCinemaMode() },
+                    onToggleRecording = actions::onToggleRecording,
+                    onToggleMore = { windowManager.toggleDashboard() },
+                    onCloseDock = { actions.onUpdateSettings { it.setDockVisible(false) } },
+                    onDragDock = { dxNorm, dyNorm ->
+                        actions.onUpdateSettings {
+                            it.setDockPosition(cfg.dockOffsetX + dxNorm, cfg.dockOffsetY + dyNorm)
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .offset { IntOffset(dockOffXPx, dockOffYPx) }
+                        .padding(bottom = 8.dp)
+                )
+            }
         }
 
         // 7. Virtual Hands + Ring Cursor OR Center Gaze Fallback Reticle
@@ -389,6 +466,8 @@ private data class MenuIconDef(
 @Composable
 private fun MainFloatingMenuPanel(
     strings: NexStrings,
+    panelBg: Color,
+    panelBorder: Color,
     textSharpness: Float,
     gazeMode: Boolean,
     onOpenApp: (VirtualAppType) -> Unit,
@@ -397,15 +476,20 @@ private fun MainFloatingMenuPanel(
 ) {
     val labelColor = if (textSharpness >= 1.05f) Color.White else Color(0xFFF1F5F9)
     Column(
-        modifier = modifier.fillMaxWidth(0.76f),
+        modifier = modifier
+            .fillMaxWidth(0.78f)
+            .graphicsLayer {
+                cameraDistance = 14f * density
+                rotationX = 3f
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         // Welcome Header Card
         Surface(
-            color = RefPanelBg,
+            color = panelBg,
             shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, RefPanelBorder),
+            border = BorderStroke(1.dp, panelBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -455,9 +539,9 @@ private fun MainFloatingMenuPanel(
 
         // Categorized Main Menu Card
         Surface(
-            color = RefPanelBg,
+            color = panelBg,
             shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, RefPanelBorder),
+            border = BorderStroke(1.dp, panelBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -481,7 +565,7 @@ private fun MainFloatingMenuPanel(
                     title = strings.sectionExplore,
                     items = listOf(
                         MenuIconDef(strings.photo, Icons.Rounded.PhotoLibrary, Color(0xFFEC4899)) { onOpenApp(VirtualAppType.GALLERY) },
-                        MenuIconDef(strings.magnifier, Icons.Rounded.Search, Color(0xFF0EA5E9)) { onOpenApp(VirtualAppType.MAGNIFIER) },
+                        MenuIconDef(strings.compass, Icons.Rounded.Explore, Color(0xFF0EA5E9)) { onOpenApp(VirtualAppType.COMPASS) },
                         MenuIconDef(strings.places, Icons.Rounded.Landscape, Color(0xFF22C55E)) { onOpenApp(VirtualAppType.ROOM_DECOR) },
                         MenuIconDef(strings.games, Icons.Rounded.Games, Color(0xFF06B6D4)) { onOpenApp(VirtualAppType.GAMES) },
                         MenuIconDef(strings.marvel3d, Icons.Rounded.AccessibilityNew, Color(0xFFE11D48)) { onOpenApp(VirtualAppType.MARVEL_HERO) }
@@ -504,7 +588,8 @@ private fun MainFloatingMenuPanel(
                     items = listOf(
                         MenuIconDef(strings.files, Icons.Rounded.Folder, Color(0xFF6366F1)) { onOpenApp(VirtualAppType.FILE_MANAGER) },
                         MenuIconDef("Media", Icons.Rounded.Movie, Color(0xFF7C3AED)) { onOpenApp(VirtualAppType.MEDIA_PLAYER) },
-                        MenuIconDef(strings.about, Icons.Rounded.Info, Color(0xFF0284C7)) { onOpenApp(VirtualAppType.ABOUT) },
+                        MenuIconDef(strings.magnifier, Icons.Rounded.Search, Color(0xFF0284C7)) { onOpenApp(VirtualAppType.MAGNIFIER) },
+                        MenuIconDef(strings.about, Icons.Rounded.Info, Color(0xFF0EA5E9)) { onOpenApp(VirtualAppType.ABOUT) },
                         MenuIconDef(strings.exit, Icons.AutoMirrored.Rounded.ExitToApp, Color(0xFF4B5563), onExitApp)
                     )
                 )
@@ -548,49 +633,117 @@ private fun MenuSectionRow(
 @Composable
 private fun BottomApplicationDock(
     strings: NexStrings,
+    clockText: String,
+    isRecording: Boolean,
+    liquidGlass: Boolean,
     menuOpen: Boolean,
+    parentWidthPx: Float,
+    parentHeightPx: Float,
     onOpenApp: (VirtualAppType) -> Unit,
     onOpenCinema: () -> Unit,
+    onToggleRecording: () -> Unit,
     onToggleMore: () -> Unit,
+    onCloseDock: () -> Unit,
+    onDragDock: (Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = RefDockBg,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, RefPanelBorder),
-        modifier = modifier.fillMaxWidth(0.84f)
+    Column(
+        modifier = modifier.fillMaxWidth(0.90f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            color = if (liquidGlass) RefLiquidGlassBg else RefDockBg,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, if (liquidGlass) RefLiquidBorder else RefPanelBorder),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            MenuIconButton(strings.youtube, Icons.Rounded.PlayArrow, Color(0xFFEF4444), Modifier.weight(1f)) {
-                onOpenApp(VirtualAppType.YOUTUBE)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Time & REC Status pill
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onToggleRecording)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Text(clockText, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (isRecording) Color(0xFFEF4444) else Color(0xFF6B7280))
+                        )
+                        Text(
+                            text = if (isRecording) "REC" else "IDLE",
+                            fontSize = 7.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isRecording) Color(0xFFF87171) else NexTextMuted
+                        )
+                    }
+                }
+
+                MenuIconButton(strings.youtube, Icons.Rounded.PlayArrow, Color(0xFFEF4444), Modifier.weight(1f)) {
+                    onOpenApp(VirtualAppType.YOUTUBE)
+                }
+                MenuIconButton(strings.browser, Icons.Rounded.NearMe, Color(0xFF3B82F6), Modifier.weight(1f)) {
+                    onOpenApp(VirtualAppType.BROWSER)
+                }
+                MenuIconButton(strings.cinema, Icons.Rounded.Movie, Color(0xFF7C3AED), Modifier.weight(1f), onOpenCinema)
+                MenuIconButton(strings.games, Icons.Rounded.Games, Color(0xFF06B6D4), Modifier.weight(1f)) {
+                    onOpenApp(VirtualAppType.GAMES)
+                }
+                MenuIconButton(strings.apps, Icons.Rounded.Apps, Color(0xFF22C55E), Modifier.weight(1f)) {
+                    onOpenApp(VirtualAppType.APPLICATIONS)
+                }
+                MenuIconButton(
+                    title = strings.more,
+                    icon = Icons.Rounded.MoreHoriz,
+                    bgColor = if (menuOpen) Color(0xFF0EA5E9) else Color(0xFF52525B),
+                    modifier = Modifier.weight(1f),
+                    onClick = onToggleMore
+                )
+
+                // Dock Close (X) button
+                Surface(
+                    color = Color(0x44EF4444),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, Color(0x88EF4444)),
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onCloseDock)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close Dock", tint = Color.White, modifier = Modifier.size(13.dp))
+                    }
+                }
             }
-            MenuIconButton(strings.browser, Icons.Rounded.NearMe, Color(0xFF3B82F6), Modifier.weight(1f)) {
-                onOpenApp(VirtualAppType.BROWSER)
-            }
-            MenuIconButton(strings.cinema, Icons.Rounded.Movie, Color(0xFF7C3AED), Modifier.weight(1f), onOpenCinema)
-            MenuIconButton(strings.clipboard, Icons.Rounded.ContentCopy, Color(0xFFF97316), Modifier.weight(1f)) {
-                onOpenApp(VirtualAppType.CLIPBOARD)
-            }
-            MenuIconButton(strings.translate, Icons.Rounded.Translate, Color(0xFFEC4899), Modifier.weight(1f)) {
-                onOpenApp(VirtualAppType.TRANSLATE)
-            }
-            MenuIconButton(strings.apps, Icons.Rounded.Apps, Color(0xFF22C55E), Modifier.weight(1f)) {
-                onOpenApp(VirtualAppType.APPLICATIONS)
-            }
-            MenuIconButton(
-                title = strings.more,
-                icon = Icons.Rounded.MoreHoriz,
-                bgColor = if (menuOpen) Color(0xFF0EA5E9) else Color(0xFF52525B),
-                modifier = Modifier.weight(1f),
-                onClick = onToggleMore
-            )
         }
+
+        // Bottom Drag Handle to reposition the floating dock
+        Surface(
+            color = Color(0xCCD1D5DB),
+            shape = RoundedCornerShape(50),
+            modifier = Modifier
+                .width(76.dp)
+                .height(8.dp)
+                .pointerInput(parentWidthPx, parentHeightPx) {
+                    detectDragGestures { change, drag ->
+                        change.consume()
+                        if (parentWidthPx > 0f && parentHeightPx > 0f) {
+                            onDragDock(drag.x / parentWidthPx, drag.y / parentHeightPx)
+                        }
+                    }
+                }
+        ) {}
     }
 }
 
@@ -639,12 +792,21 @@ private fun SpatialWindowFrame(
     window: SpatialWindow,
     isActive: Boolean,
     isHovered: Boolean,
+    panelBg: Color,
+    panelBorder: Color,
+    curveAngleY: Float,
     parentWidthPx: Float,
     parentHeightPx: Float,
     uiScale: Float,
     onFocus: () -> Unit,
     onClose: () -> Unit,
     onBack: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onScrollUp: () -> Unit,
+    onScrollDown: () -> Unit,
+    onRecenter: () -> Unit,
+    onToggleExpand: () -> Unit,
     onTouchDrag: (Float, Float) -> Unit,
     onTouchResize: (Float, Float) -> Unit,
     content: @Composable () -> Unit
@@ -655,79 +817,160 @@ private fun SpatialWindowFrame(
     val hDp = with(LocalDensity.current) { (window.height * parentHeightPx).toDp() }
     val safeScale = uiScale.coerceAtLeast(0.4f)
 
-    Column(
+    Row(
         modifier = Modifier
             .offset { IntOffset(xPx, yPx) }
-            .width(wDp)
+            .graphicsLayer {
+                cameraDistance = 16f * density
+                rotationY = curveAngleY
+            },
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Surface(
-            color = RefPanelBg,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(
-                width = if (isActive || isHovered) 1.5.dp else 1.dp,
-                color = when {
-                    isActive -> Color(0xFF00D4FF)
-                    isHovered -> Color(0xFF7DD3FC)
-                    else -> RefPanelBorder
-                }
-            ),
-            modifier = Modifier
-                .width(wDp)
-                .height(hDp)
-                .clickable(onClick = onFocus)
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
+        Column(modifier = Modifier.width(wDp)) {
+            Surface(
+                color = panelBg,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(
+                    width = if (isActive || isHovered) 1.5.dp else 1.dp,
+                    color = when {
+                        isActive -> Color(0xFF00D4FF)
+                        isHovered -> Color(0xFF7DD3FC)
+                        else -> panelBorder
+                    }
+                ),
+                modifier = Modifier
+                    .width(wDp)
+                    .height(hDp)
+                    .clickable(onClick = onFocus)
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(28.dp)
+                                .pointerInput(window.id, parentWidthPx, parentHeightPx, safeScale) {
+                                    detectDragGestures { change, dragAmount ->
+                                        change.consume()
+                                        if (parentWidthPx > 0f && parentHeightPx > 0f) {
+                                            onTouchDrag(
+                                                dragAmount.x / (parentWidthPx * safeScale),
+                                                dragAmount.y / (parentHeightPx * safeScale)
+                                            )
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = window.title,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${(window.contentZoom * 100).toInt()}%",
+                                fontSize = 9.sp,
+                                color = NexCyan
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .background(Color(0x9E0D111A))
+                        ) {
+                            content()
+                        }
+                    }
+
+                    Surface(
+                        color = Color(0x44FFFFFF),
+                        shape = RoundedCornerShape(topStart = 8.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(28.dp)
+                            .align(Alignment.BottomEnd)
+                            .size(18.dp)
                             .pointerInput(window.id, parentWidthPx, parentHeightPx, safeScale) {
                                 detectDragGestures { change, dragAmount ->
                                     change.consume()
                                     if (parentWidthPx > 0f && parentHeightPx > 0f) {
-                                        onTouchDrag(
+                                        onTouchResize(
                                             dragAmount.x / (parentWidthPx * safeScale),
                                             dragAmount.y / (parentHeightPx * safeScale)
                                         )
                                     }
                                 }
                             }
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = window.title,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .background(Color(0xB8101218))
-                    ) {
-                        content()
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.OpenInFull, contentDescription = "Resize", tint = Color.White, modifier = Modifier.size(10.dp))
+                        }
                     }
                 }
+            }
 
+            // Bottom window bar: [X] [<] [=====]
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(start = 6.dp)
+            ) {
+                WindowRailButton(Icons.Rounded.Close, "Close", panelBg, panelBorder, onClick = onClose)
+                WindowRailButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Back", panelBg, panelBorder, onClick = onBack)
                 Surface(
-                    color = Color(0x44FFFFFF),
-                    shape = RoundedCornerShape(topStart = 8.dp),
+                    color = Color(0xFFE5E7EB),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(18.dp)
+                        .width(72.dp)
+                        .height(10.dp)
                         .pointerInput(window.id, parentWidthPx, parentHeightPx, safeScale) {
                             detectDragGestures { change, dragAmount ->
                                 change.consume()
                                 if (parentWidthPx > 0f && parentHeightPx > 0f) {
-                                    onTouchResize(
+                                    onTouchDrag(
+                                        dragAmount.x / (parentWidthPx * safeScale),
+                                        dragAmount.y / (parentHeightPx * safeScale)
+                                    )
+                                }
+                            }
+                        }
+                ) {}
+            }
+        }
+
+        // Compact Floating Per-Window Side Control Rail (+ / - / Scroll Up / Scroll Down / Drag / Recenter / Expand / Close)
+        Surface(
+            color = panelBg,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, panelBorder)
+        ) {
+            Column(
+                modifier = Modifier.padding(3.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                WindowRailButton(Icons.Rounded.ZoomIn, "Zoom In", Color.Transparent, Color.Transparent, onClick = onZoomIn)
+                WindowRailButton(Icons.Rounded.ZoomOut, "Zoom Out", Color.Transparent, Color.Transparent, onClick = onZoomOut)
+                WindowRailButton(Icons.Rounded.KeyboardArrowUp, "Scroll Up", Color.Transparent, Color.Transparent, onClick = onScrollUp)
+                WindowRailButton(Icons.Rounded.KeyboardArrowDown, "Scroll Down", Color.Transparent, Color.Transparent, onClick = onScrollDown)
+                Surface(
+                    color = Color(0x3300D4FF),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .pointerInput(window.id, parentWidthPx, parentHeightPx, safeScale) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                if (parentWidthPx > 0f && parentHeightPx > 0f) {
+                                    onTouchDrag(
                                         dragAmount.x / (parentWidthPx * safeScale),
                                         dragAmount.y / (parentHeightPx * safeScale)
                                     )
@@ -736,65 +979,37 @@ private fun SpatialWindowFrame(
                         }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.OpenInFull, contentDescription = "Resize", tint = Color.White, modifier = Modifier.size(10.dp))
+                        Icon(Icons.Rounded.PanTool, contentDescription = "Move Window", tint = NexCyan, modifier = Modifier.size(12.dp))
                     }
                 }
+                WindowRailButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Back", Color.Transparent, Color.Transparent, onClick = onBack)
+                WindowRailButton(Icons.Rounded.CenterFocusStrong, "Recenter", Color.Transparent, Color.Transparent, onClick = onRecenter)
+                WindowRailButton(Icons.Rounded.OpenInFull, "Expand", Color.Transparent, Color.Transparent, onClick = onToggleExpand)
+                WindowRailButton(Icons.Rounded.Close, "Close", Color(0x33EF4444), Color.Transparent, onClick = onClose)
             }
         }
+    }
+}
 
-        // Floating bottom window controls: [X] [<] [=====]
-        Spacer(modifier = Modifier.height(5.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(start = 6.dp)
-        ) {
-            Surface(
-                color = RefPanelBg,
-                shape = CircleShape,
-                border = BorderStroke(1.dp, RefPanelBorder),
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onClose)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(14.dp))
-                }
-            }
-
-            Surface(
-                color = RefPanelBg,
-                shape = CircleShape,
-                border = BorderStroke(1.dp, RefPanelBorder),
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onBack)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(16.dp))
-                }
-            }
-
-            Surface(
-                color = Color(0xFFE5E7EB),
-                shape = RoundedCornerShape(50),
-                modifier = Modifier
-                    .width(72.dp)
-                    .height(10.dp)
-                    .pointerInput(window.id, parentWidthPx, parentHeightPx, safeScale) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            if (parentWidthPx > 0f && parentHeightPx > 0f) {
-                                onTouchDrag(
-                                    dragAmount.x / (parentWidthPx * safeScale),
-                                    dragAmount.y / (parentHeightPx * safeScale)
-                                )
-                            }
-                        }
-                    }
-            ) {}
+@Composable
+private fun WindowRailButton(
+    icon: ImageVector,
+    label: String,
+    bg: Color,
+    border: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = bg,
+        shape = CircleShape,
+        border = if (border != Color.Transparent) BorderStroke(1.dp, border) else null,
+        modifier = Modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(13.dp))
         }
     }
 }

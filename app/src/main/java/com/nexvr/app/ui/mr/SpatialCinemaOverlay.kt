@@ -21,11 +21,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
@@ -370,13 +373,49 @@ fun CinemaEyeOverlay(
                             }
                         }
 
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.width(95.dp)) {
-                            Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = NexCyan, modifier = Modifier.size(14.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.width(120.dp)) {
+                            val isMuted = playerState.volume <= 0.02f
+                            IconButton(
+                                onClick = { onVolumeChange(if (isMuted) 0.85f else 0f) },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                    contentDescription = "Mute/Volume",
+                                    tint = if (isMuted) NexError else NexCyan,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                             Slider(
                                 value = playerState.volume,
                                 onValueChange = onVolumeChange,
                                 valueRange = 0f..1f,
                                 colors = SliderDefaults.colors(thumbColor = NexCyan, activeTrackColor = NexCyan)
+                            )
+                        }
+
+                        val isExpandedImax = settings.cinemaScreenSize >= 1.32f
+                        IconButton(
+                            onClick = { onSetScreenSize(if (isExpandedImax) 1.0f else 1.48f) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                if (isExpandedImax) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                contentDescription = "Fullscreen IMAX",
+                                tint = NexCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onExitCinema,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Close Cinema",
+                                tint = NexError,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }

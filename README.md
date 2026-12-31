@@ -1,79 +1,83 @@
-# NEXVR (N-E-X-V-R) — BatashVR-Faithful Mixed Reality & Spatial Cinema for Android
-
-## NEXVR API & UPDATE LINKS
+# NexVR — Spatial Mixed Reality, Cinema & VR Games for Android
 
 [![GitHub Repo](https://img.shields.io/badge/GitHub-abuhossain11%2FNEXVR-00D4FF?logo=github)](https://github.com/abuhossain11/NEXVR)
 [![Latest Release](https://img.shields.io/github/v/release/abuhossain11/NEXVR?include_prereleases&color=7C3AED&label=Latest%20Release)](https://github.com/abuhossain11/NEXVR/releases/latest)
 [![Android CI](https://img.shields.io/github/actions/workflow/status/abuhossain11/NEXVR/android-ci.yml?label=Android%20CI)](https://github.com/abuhossain11/NEXVR/actions/workflows/android-ci.yml)
 
-| Resource | Endpoint / URL |
+## NexVR API & Update Links
+
+| Resource | URL |
 | --- | --- |
-| **Main API Base URL** | [https://api.github.com/repos/abuhossain11/NEXVR](https://api.github.com/repos/abuhossain11/NEXVR) |
-| **Update API URL** | [https://api.github.com/repos/abuhossain11/NEXVR/releases/latest](https://api.github.com/repos/abuhossain11/NEXVR/releases/latest) |
-| **GitHub Repository URL** | [https://github.com/abuhossain11/NEXVR](https://github.com/abuhossain11/NEXVR) |
-| **Latest Release URL** | [https://github.com/abuhossain11/NEXVR/releases/latest](https://github.com/abuhossain11/NEXVR/releases/latest) |
-| **APK Download URL** | [https://github.com/abuhossain11/NEXVR/releases/latest/download/NEXVR-release.apk](https://github.com/abuhossain11/NEXVR/releases/latest/download/NEXVR-release.apk) |
-| **Documentation URL** | [https://github.com/abuhossain11/NEXVR#readme](https://github.com/abuhossain11/NEXVR#readme) |
+| **GitHub Repository** | [https://github.com/abuhossain11/NEXVR](https://github.com/abuhossain11/NEXVR) |
+| **Latest Release** | [https://github.com/abuhossain11/NEXVR/releases/latest](https://github.com/abuhossain11/NEXVR/releases/latest) |
+| **APK Direct Download** | [https://github.com/abuhossain11/NEXVR/releases/latest/download/NEXVR-release.apk](https://github.com/abuhossain11/NEXVR/releases/latest/download/NEXVR-release.apk) |
+| **Update API Endpoint** | [https://api.github.com/repos/abuhossain11/NEXVR/releases/latest](https://api.github.com/repos/abuhossain11/NEXVR/releases/latest) |
 
-> Central API configuration lives in a single source file: [`ApiConfig.kt`](app/src/main/java/com/nexvr/app/config/ApiConfig.kt). Change `GITHUB_OWNER`, `GITHUB_REPO`, `API_BASE_URL`, or `UPDATE_API_URL` there without touching any other source files.
+> Central update endpoints and developer constants are managed cleanly inside [`ApiConfig.kt`](app/src/main/java/com/nexvr/app/config/ApiConfig.kt).
 
 ---
 
-**NEXVR** is an independent Android Mixed Reality launcher, two-hand tracking workspace, and 360°/180°/3D spatial cinema application built in **Kotlin**, **Jetpack Compose**, **CameraX**, **MediaPipe Hand Landmarker**, **OpenGL ES 3.0**, **WebView**, and **Media3 ExoPlayer**.
-
-It faithfully recreates the **BatashVR** spatial experience ([reference analysis](docs/REFERENCE_ANALYSIS.md)) while adding advanced hand-tracking stabilization, recessed comfort positioning, VR mini-games, an interactive 3D Marvel Hero showcase, multi-language support, and a built-in GitHub Releases SHA-256 self-updater.
+**NexVR** is a standalone Android smartphone Mixed Reality launcher, hand-tracked spatial desktop, 3D movie theater cinema, and VR arcade built in **Kotlin**, **Jetpack Compose**, **OpenGL ES 3.0**, **CameraX**, **MediaPipe Hand Landmarker**, and **Media3 ExoPlayer**.
 
 ---
 
-## Core Capabilities
+## Features
 
-### 1. BatashVR-Faithful Interface & Dock
-- **Top Status Bar**: NEXVR logo & wordmark, live clock, `L EYE` / `R EYE` (or `MONO`) indicators, `LH` / `RH` hand detection badges, FPS + inference latency (`ms`), update notification badge, `Menu`, and `VR Split` toggle.
-- **Categorized Floating Launcher**: Dark translucent rounded surfaces with cyan/neon borders organized into **Work** (`Notes`, `Calculator`, `Script`, `Keyboard`, `Clock`), **Explore** (`Photo`, `Magnifier`, `Places`, `Games`, `Marvel 3D`), **Phone & System** (`Controls`, `Settings`, `Record`, `Updates`, `Tutorial`), and **Files & App** (`Files`, `Media`, `About`, `Exit`).
-- **Bottom 7-Icon Dock**: `YouTube`, `Browser`, `Cinema`, `Clipboard`, `Translate`, `Apps`, `More`.
-- **Signature Window Controls**: Floating `[X]` close, `[<]` back-to-menu, white `[=====]` drag bar, corner resize, and left-edge `+` / `-` viewing-distance buttons.
+### 1. Core Spatial UI, Glassmorphic Dock & 360° Environments
+- **Circular 360° Scene Picker:** Radial floating scene selector with 6 live OpenGL ES 3.0 360° environments (**Mountain Sunset**, **Snow Forest**, **Starry Night**, **Floating in Venice**, **Cloudy Hills**, **Mirror of the Sky**) around central **My Room** rear-camera passthrough, plus a **Start in a scene** toggle.
+- **Floating Glassmorphic Bottom Dock:** Translucent rounded dock displaying live time, `REC` recording indicator, shortcuts (**YouTube**, **Browser**, **Cinema**, **Games**, **Apps**, **More**), close button (`X`), and a bottom drag handle to reposition the dock.
+- **Spatial Launcher & Phone Apps Drawer:** Floating 3D grid launcher plus searchable **Phone Apps** drawer with **Pinned**, **Recent**, and **Apps from the web** tabs, per-app pin button, and close button.
 
-### 2. Rear-Camera Passthrough & Virtual Environments
-- **Live Rear Camera (`CameraSelector.DEFAULT_BACK_CAMERA`)** via CameraX (`Preview` 16:9 + `ImageAnalysis` 16:9) rendered into both Left and Right eyes via OpenGL ES 3.0 (`MrPassthroughGlView`), with display rotation tracking for normal & reverse landscape headsets.
-- **Virtual Environments (`Places`)**: Switch live between **My Room** (camera passthrough) and 8 procedural OpenGL ES 3.0 spaces (**Starry Night**, **Lake Sunrise**, **Sunset Coast**, **Cloudy Hills**, **Pink Dawn**, **Snowy Forest**, **Ocean Shore**, **Sky Mirror**) without leaving NEXVR.
+### 2. Hand Tracking, Reticle & Tabbed Settings
+- **3D Virtual Hand & Reticle:** Translucent volumetric 3D hand cursor with fingertip orbs, pinch click/drag/hold, and central circular gaze reticle with volume-button click fallback.
+- **Settings Tabs:**
+  - **Screen and look:** *Screen light*, *Text sharpness*, *Soften the screen's pixels*, **Liquid glass** toggle, *Start in a scene*, Window Distance & Curve, Headset / Mono mode.
+  - **Hand and click:** *Point with hand*, *Flashlight on* (real CameraX torch), *Click by looking*, *Click with volume button*, *Open palm shows menu*, *Show real hand*.
+  - **Mouse and controller**, **Lens** (IPD, screen-to-lens, edge straightening, 2-mark alignment wizard), **Battery and voice**, and **Language** (`English`, `Banglish`, `বাংলা`, `Español`, `हिन्दी`, `العربية`).
 
-### 3. On-Device Two-Hand Tracking & Gestures
-- Bundled offline **MediaPipe `HandLandmarker`** (`app/src/main/assets/hand_landmarker.task`) tracking both **Left** and **Right** hands simultaneously (21 landmarks/hand, GPU delegate with CPU fallback).
-- Aspect-matched 16:9 `ImageAnalysis` + double-buffered bitmap ring + pre-pinch cursor damping eliminate vertical misalignment, race jitter, and cursor slip during clicks.
-- **Gestures**: Index pointing, pinch-to-click, pinch-and-hold scrolling, pinch-and-drag windows, two-hand pinch resize/reposition, and open-palm dwell (~450 ms) to toggle the menu.
+### 3. Curved Multi-Window System & Virtual Keyboard
+- **Side-by-Side Curved Windows:** Open multiple apps (such as YouTube + Browser) tiled cleanly side-by-side with 3D curved perspective.
+- **Per-Window Side Controls:** Zoom In (`+`), Zoom Out (`-`), Scroll Up/Down, Drag/Move hand handle, Back (`<`), Recenter, Expand/Restore, and Close (`X`).
+- **Curved Floating Virtual Keyboard:** 3D curved QWERTY & multi-language layout with dynamic word suggestions bar, voice mic dictation button, emoji panel, backspace, shift, spacebar, and enter.
 
-### 4. Calibration & Settings
-- **Screen Light** (live display brightness), **Camera Sleep During Film**, **Save Battery**, **Distance Between Lenses (IPD)**, **Screen to Lens Distance**, **Straightening Edges** (barrel distortion + strength), **Size of the Room** (recessed default `2.05 m`), **Text Sharpness**, **Language Selection** (`English`, `Banglish`, `বাংলা`, `Español`, `हिन्दी`, `العربية`), **Start VR with Headset** / **Use Without Headset**, **Interactive 2-Mark Lens Setup**, **Tutorial**, **About**, and live **Permission Status**.
+### 4. VR Cinema Mode
+- Immersive 3D auditorium with **rows of red velvet cinema seats**, warm tiered aisles, and a **domed ribbed theater ceiling**.
+- Massive **curved IMAX-style screen** for YouTube/streams and local 2D / 180° / 360° / 3D SBS / 3D Top-Bottom videos.
+- Floating bottom theater playback bar with progress scrubber, Play/Pause, `-10s` / `+10s` seek, volume/mute toggle, fullscreen IMAX expand, and close button.
 
-### 5. Browser, Cinema Mode, Games, 3D Hero & Utilities
-- **Browser & Apps**: Embedded WebView (`StereoscopicMirrorWebView` synced to both eyes) with URL bar, back/forward/reload, Google search, and YouTube; practical Android app launcher via `PackageManager`.
-- **Cinema Mode**: Dark theater with 2D Flat, Curved Theater, 180°, and 360° (Mono, 3D SBS, 3D Top-Bottom). **Automatically hides the pointer dot and hand markers during movie playback**; tap or hold Open Palm to bring back controls.
-- **Games & 3D Marvel Hero**: Two hand-controlled games (**Pulse Catch** & **Neon Target Strike**), plus an interactive **3D Spider-Hero Showcase** with pose toggle, wireframe mesh, angle presets, zoom, hand rotation, and **In Room** AR mode.
+### 5. Built-in 3D VR Games Hub
+1. **Zombie Survival VR:** Approaching 3D zombie waves with headshots, health HUD, ammo & reload, wave scaling, hit effects, and pause/restart overlay.
+2. **Katana Block Slicer (Blade Rush):** Sunset lake with floating sky lanterns, water ripples, 3 difficulties (*River*, *Lanterns*, *Storm*), directional slice blocks, katana slash trails, combo multiplier, and star ratings.
+3. **VR Space Target Shooter:** 360° starfield space combat against asteroids and enemy drones with laser beams, explosion particles, shield bar, and combo scoring.
 
-### 6. One-Time Install & In-App GitHub Releases Updater
-- Checks `ApiConfig.UPDATE_API_URL` on launch (6-hour throttle) and on demand via **Updates**.
-- Downloads the release APK with live progress, verifies **SHA-256** integrity, checks `canRequestPackageInstalls()`, and launches Android's `FileProvider` package installer while preserving all settings and data.
-- Full release & signing guide: [`docs/RELEASE_AND_UPDATES.md`](docs/RELEASE_AND_UPDATES.md).
+### 6. Extra Utility & Self-Updater
+- **Compass & GPS Widget:** Real magnetometer/rotation-vector 360° compass dial plus live Android GPS coordinates & altitude.
+- **In-App GitHub Releases Updater:** Downloads releases, verifies SHA-256 checksums, and preserves app data across updates.
 
 ---
 
-## Build & Test
+## Installation Guide
+
+1. Download the latest verified APK (`NEXVR-release.apk`) from the [Releases Page](https://github.com/abuhossain11/NEXVR/releases/latest).
+2. Enable **Install unknown apps** when prompted by Android and install the APK.
+3. Grant **Camera** permission to enable live rear-camera passthrough and on-device hand tracking (or toggle **Start in a scene** for 360° virtual worlds).
+4. Place your phone inside a smartphone VR headset, or tap **Use Without Headset** for single-screen spatial mode.
+5. Future updates can be installed directly inside **NexVR → Settings / Menu → Updates**.
+
+---
+
+## Build From Source
 
 ```bash
 gradle testDebugUnitTest --no-daemon
-gradle assembleDebug --no-daemon
+gradle assembleRelease assembleDebug --no-daemon
 ```
 
 ---
 
-## Developer & Credits
+## Developer & Support
 
-- **Developer:** Abu Hossain Mahi
-- **AI Development Assistance:** Antigravity, ChatGPT
+- **Developer:** Mahi
+- **Support / Donation:** If you want to support the developer, send via **bKash, Nagad, or Rocket** to: **`01410160777`**
 
----
-
-## Reference & Attribution
-
-- Reference concept, launcher layout, and calibration structure inspired by **Batash VR** by **P-Tanjim**: https://github.com/P-Tanjim/batash-vr
-- NEXVR is built as an independent open-source Kotlin/Compose Android application with its own source code and branding under [abuhossain11/NEXVR](https://github.com/abuhossain11/NEXVR).
+Idea inspired by BatasAI VR.

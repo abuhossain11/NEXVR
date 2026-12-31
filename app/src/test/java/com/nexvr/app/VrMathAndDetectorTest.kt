@@ -189,6 +189,35 @@ class VrMathAndDetectorTest {
         assertEquals(0.5f, sy, 1e-4f)
     }
 
+    @Test
+    fun spatialWindowManager_sideBySideTilingAndWindowControlsWork() {
+        val mgr = SpatialWindowManager()
+        mgr.openApp(VirtualAppType.YOUTUBE)
+        mgr.openApp(VirtualAppType.BROWSER)
+        val wins = mgr.state.value.windows
+        assertEquals(2, wins.size)
+        val left = wins[0]
+        val right = wins[1]
+        assertTrue(left.x < right.x)
+        assertTrue(left.x + left.width <= right.x + 0.01f)
+
+        mgr.zoomWindowBy(right.id, 0.15f)
+        val zoomed = mgr.state.value.windows.first { it.id == right.id }
+        assertTrue(zoomed.contentZoom > 1.0f)
+
+        mgr.toggleExpandWindow(right.id)
+        val expanded = mgr.state.value.windows.first { it.id == right.id }
+        assertTrue(expanded.isExpanded)
+        assertTrue(expanded.width >= 0.85f)
+    }
+
+    @Test
+    fun vrMath_theaterSeatsMeshHasValidGeometry() {
+        val seats = VrMath.createTheaterSeatsMesh()
+        assertTrue(seats.vertexCount > 60)
+        assertTrue(seats.indexCount > 90)
+    }
+
     private fun fakeHand(
         side: HandSide,
         indexX: Float,

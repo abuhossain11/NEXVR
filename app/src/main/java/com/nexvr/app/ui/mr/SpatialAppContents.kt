@@ -34,10 +34,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -112,7 +116,12 @@ data class SpatialAppData(
     val targetBestScore: Int,
     val isRecording: Boolean,
     val recordingStatusMessage: String,
-    val updateState: UpdateUiState
+    val updateState: UpdateUiState,
+    val zombieBestScore: Int = 0,
+    val katanaBestScore: Int = 0,
+    val spaceBestScore: Int = 0,
+    val pinnedAppIds: Set<String> = emptySet(),
+    val recentAppIds: List<String> = emptyList()
 )
 
 interface SpatialAppActions {
@@ -120,7 +129,12 @@ interface SpatialAppActions {
     fun onImportVideo()
     fun onRequestMediaPermissions()
     fun onRequestInstallPermission()
+    fun onRequestLocationPermission()
+    fun onRequestMicrophonePermission()
+    fun onLaunchVoiceInput()
     fun onLaunchAndroidApp(packageName: String)
+    fun onTogglePinApp(appId: String)
+    fun onOpenWebAppUrl(title: String, url: String)
     fun onNavigateParentDirectory()
     fun onOpenFileEntry(entry: FileEntryItem)
     fun onRecenterHead()
@@ -130,8 +144,12 @@ interface SpatialAppActions {
     fun onSaveScriptText(text: String)
     fun onSavePulseBest(score: Int)
     fun onSaveTargetBest(score: Int)
+    fun onSaveZombieBest(score: Int)
+    fun onSaveKatanaBest(score: Int)
+    fun onSaveSpaceBest(score: Int)
     fun onSelectEnvironment(env: RoomEnvironment)
     fun onOpenApp(appType: VirtualAppType)
+    fun onCloseWindowByType(appType: VirtualAppType)
     fun onToggleRecording()
     fun onCheckForUpdates()
     fun onDownloadUpdate()
@@ -148,16 +166,23 @@ interface SettingsMutator {
     fun setPassthroughOffsetY(v: Float)
     fun setPassthroughBrightness(v: Float)
     fun setPassthroughDimming(v: Float)
+    fun setFlashlightEnabled(v: Boolean)
     fun setWindowDistance(v: Float)
     fun setWindowScale(v: Float)
+    fun setWindowCurveStrength(v: Float)
     fun setInterfaceOffsetX(v: Float)
     fun setInterfaceOffsetY(v: Float)
+    fun setDockPosition(x: Float, y: Float)
+    fun setDockVisible(v: Boolean)
     fun setIpdMm(v: Float)
     fun setScreenToLensMm(v: Float)
     fun setBarrelDistortion(v: Boolean)
     fun setEdgeStraightening(v: Float)
     fun setScreenLight(v: Float)
     fun setTextSharpness(v: Float)
+    fun setPixelSoftening(v: Float)
+    fun setLiquidGlassEnabled(v: Boolean)
+    fun setStartInScene(v: Boolean)
     fun setSaveBattery(v: Boolean)
     fun setCameraSleepDuringFilm(v: Boolean)
     fun setLanguage(lang: AppLanguage)
@@ -174,6 +199,7 @@ interface SettingsMutator {
     fun setOpenPalmMenuEnabled(v: Boolean)
     fun setGazeFallbackEnabled(v: Boolean)
     fun setGazeDwellMs(v: Long)
+    fun setVolumeButtonClick(v: Boolean)
     fun setTwoHandResize(v: Boolean)
     fun setCinemaScreenSize(v: Float)
     fun setCinemaScreenDistance(v: Float)
@@ -208,14 +234,22 @@ fun SpatialWindowContent(
         )
         VirtualAppType.KEYBOARD -> SpatialVirtualKeyboardApp(
             bufferText = data.noteText.takeLast(60),
-            onInsertChar = { ch -> actions.onSaveNoteText(data.noteText + ch) },
+            onInsertChar = { ch ->
+                actions.onSaveNoteText(data.noteText + ch)
+                browserSession.injectKeyboardText(ch)
+            },
             onBackspace = {
                 if (data.noteText.isNotEmpty()) {
                     actions.onSaveNoteText(data.noteText.dropLast(1))
                 }
+                browserSession.injectBackspace()
             },
             onClear = { actions.onSaveNoteText("") },
-            onCopyBuffer = { actions.onOpenApp(VirtualAppType.CLIPBOARD) }
+            onCopyBuffer = { actions.onOpenApp(VirtualAppType.CLIPBOARD) },
+            onVoiceInput = actions::onLaunchVoiceInput,
+            onSendToBrowser = { query ->
+                actions.onOpenWebAppUrl("Search: $query", query)
+            }
         )
         VirtualAppType.CLOCK -> SpatialClockApp()
         VirtualAppType.GALLERY -> SpatialGalleryApp(
@@ -232,10 +266,12 @@ fun SpatialWindowContent(
         VirtualAppType.GAMES -> SpatialGamesHubApp(
             handSnapshot = handSnapshot,
             gestureState = gestureState,
-            pulseBest = data.pulseBestScore,
-            targetBest = data.targetBestScore,
-            onSavePulseBest = actions::onSavePulseBest,
-            onSaveTargetBest = actions::onSaveTargetBest,
+            zombieBest = data.zombieBestScore,
+            katanaBest = data.katanaBestScore,
+            spaceBest = data.spaceBestScore,
+            onSaveZombieBest = actions::onSaveZombieBest,
+            onSaveKatanaBest = actions::onSaveKatanaBest,
+            onSaveSpaceBest = actions::onSaveSpaceBest,
             onOpenMarvelHero = { actions.onOpenApp(VirtualAppType.MARVEL_HERO) }
         )
         VirtualAppType.MARVEL_HERO -> {
@@ -246,9 +282,15 @@ fun SpatialWindowContent(
                 onTogglePlaceInRoom = { placeInRoom = it }
             )
         }
-        VirtualAppType.ROOM_DECOR -> SpatialRoomDecorApp(
+        VirtualAppType.ROOM_DECOR -> SpatialCircularScenePicker(
             activeEnvironment = data.settings.roomEnvironment,
-            onSelectEnvironment = actions::onSelectEnvironment
+            startInScene = data.settings.startInScene,
+            onSelectEnvironment = actions::onSelectEnvironment,
+            onToggleStartInScene = { v -> actions.onUpdateSettings { it.setStartInScene(v) } }
+        )
+        VirtualAppType.COMPASS -> SpatialCompassGpsApp(
+            hasLocationPermission = data.permissions.locationGranted,
+            onRequestLocationPermission = actions::onRequestLocationPermission
         )
         VirtualAppType.RECORD -> SpatialRecordApp(
             isRecording = data.isRecording,
@@ -260,7 +302,7 @@ fun SpatialWindowContent(
             onRecenter = actions::onRecenterHead,
             onUpdate = actions::onUpdateSettings
         )
-        VirtualAppType.SETTINGS -> SpatialBatashSettingsPanel(
+        VirtualAppType.SETTINGS -> SpatialSettingsPanel(
             settings = data.settings,
             activeSensorLabel = data.activeSensorLabel,
             permissions = data.permissions,
@@ -268,7 +310,10 @@ fun SpatialWindowContent(
             onRequestCameraSettings = actions::onRequestAppPermissionsSettings,
             onRequestMediaPermissions = actions::onRequestMediaPermissions,
             onRequestInstallPermission = actions::onRequestInstallPermission,
+            onRequestLocationPermission = actions::onRequestLocationPermission,
+            onRequestMicrophonePermission = actions::onRequestMicrophonePermission,
             onResetWindowPositions = actions::onResetWindowPositions,
+            onSelectEnvironment = actions::onSelectEnvironment,
             onOpenApp = actions::onOpenApp,
             onUpdate = actions::onUpdateSettings,
             onReset = actions::onResetSettings
@@ -320,7 +365,12 @@ fun SpatialWindowContent(
         )
         VirtualAppType.APPLICATIONS -> SpatialApplicationsApp(
             apps = data.installedApps,
-            onLaunchApp = actions::onLaunchAndroidApp
+            pinnedIds = data.pinnedAppIds,
+            recentIds = data.recentAppIds,
+            onLaunchApp = actions::onLaunchAndroidApp,
+            onTogglePin = actions::onTogglePinApp,
+            onOpenWebApp = actions::onOpenWebAppUrl,
+            onCloseDrawer = { actions.onCloseWindowByType(VirtualAppType.APPLICATIONS) }
         )
     }
 }
@@ -618,34 +668,172 @@ private fun SpatialFileManagerApp(
     }
 }
 
+private data class WebAppShortcut(val id: String, val label: String, val url: String)
+
+private enum class AppDrawerTab(val label: String) {
+    ALL("All"),
+    PINNED("Pinned"),
+    RECENT("Recent"),
+    WEB("Apps from the web")
+}
+
 @Composable
 private fun SpatialApplicationsApp(
     apps: List<InstalledAppItem>,
-    onLaunchApp: (String) -> Unit
+    pinnedIds: Set<String>,
+    recentIds: List<String>,
+    onLaunchApp: (String) -> Unit,
+    onTogglePin: (String) -> Unit,
+    onOpenWebApp: (String, String) -> Unit,
+    onCloseDrawer: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
-            color = NexSurfaceElevated,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, NexWarning.copy(alpha = 0.45f))
+    var query by remember { mutableStateOf("") }
+    var activeTab by remember { mutableStateOf(AppDrawerTab.ALL) }
+
+    val webApps = remember {
+        listOf(
+            WebAppShortcut("web_youtube", "YouTube", "https://m.youtube.com"),
+            WebAppShortcut("web_google", "Google", "https://www.google.com"),
+            WebAppShortcut("web_wikipedia", "Wikipedia", "https://en.m.wikipedia.org"),
+            WebAppShortcut("web_reddit", "Reddit", "https://www.reddit.com"),
+            WebAppShortcut("web_github", "GitHub", "https://github.com/abuhossain11/NEXVR"),
+            WebAppShortcut("web_maps", "Maps", "https://maps.google.com"),
+            WebAppShortcut("web_twitch", "Twitch", "https://m.twitch.tv"),
+            WebAppShortcut("web_music", "YouTube Music", "https://music.youtube.com")
+        )
+    }
+
+    val filteredAndroid = remember(apps, query, activeTab, pinnedIds, recentIds) {
+        val base = when (activeTab) {
+            AppDrawerTab.ALL -> apps
+            AppDrawerTab.PINNED -> apps.filter { it.packageName in pinnedIds }
+            AppDrawerTab.RECENT -> recentIds.mapNotNull { id -> apps.firstOrNull { it.packageName == id } }
+            AppDrawerTab.WEB -> emptyList()
+        }
+        if (query.isBlank()) base else base.filter { it.label.contains(query, ignoreCase = true) }
+    }
+
+    val filteredWeb = remember(webApps, query, activeTab, pinnedIds, recentIds) {
+        val base = when (activeTab) {
+            AppDrawerTab.WEB -> webApps
+            AppDrawerTab.PINNED -> webApps.filter { it.id in pinnedIds }
+            AppDrawerTab.RECENT -> recentIds.mapNotNull { id -> webApps.firstOrNull { it.id == id } }
+            AppDrawerTab.ALL -> webApps
+        }
+        if (query.isBlank()) base else base.filter { it.label.contains(query, ignoreCase = true) }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Search Bar + Close Button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(modifier = Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.Info, contentDescription = null, tint = NexWarning, modifier = Modifier.size(15.dp))
-                Text(
-                    "Android sandboxing prevents external apps from rendering inside NEXVR's stereoscopic OpenGL viewport. Tapping launches the app normally on Android.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NexTextSecondary
-                )
+            Surface(
+                color = NexBlack,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, NexCyan.copy(alpha = 0.45f)),
+                modifier = Modifier.weight(1f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = NexCyan, modifier = Modifier.size(14.dp))
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = NexTextPrimary, fontSize = 11.sp),
+                        cursorBrush = SolidColor(NexCyan),
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (query.isEmpty()) {
+                        Text("Search Phone & Web Apps...", fontSize = 10.sp, color = NexTextMuted)
+                    }
+                }
+            }
+            Surface(
+                color = NexSurfaceElevated,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, NexBorder),
+                modifier = Modifier
+                    .size(28.dp)
+                    .clickable(onClick = onCloseDrawer)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close Drawer", tint = NexTextPrimary, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+
+        // Drawer Category Tabs: Pinned / Recent / Apps from the web / All
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            AppDrawerTab.entries.forEach { tab ->
+                val sel = activeTab == tab
+                Surface(
+                    color = if (sel) NexCyan.copy(alpha = 0.24f) else NexSurfaceElevated,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, if (sel) NexCyan else NexBorder),
+                    modifier = Modifier.clickable { activeTab = tab }
+                ) {
+                    Text(
+                        tab.label,
+                        fontSize = 9.5.sp,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                        color = if (sel) NexCyan else NexTextSecondary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
 
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 80.dp),
+            columns = GridCells.Adaptive(minSize = 86.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxWidth().weight(1f)
         ) {
-            items(apps, key = { it.packageName }) { app ->
+            items(filteredWeb, key = { it.id }) { web ->
+                val pinned = web.id in pinnedIds
+                Surface(
+                    color = NexSurfaceElevated,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (pinned) NexCyan else NexBorder),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onOpenWebApp(web.id, web.url) }
+                ) {
+                    Box(modifier = Modifier.padding(6.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.Language, contentDescription = null, tint = NexCyan, modifier = Modifier.size(26.dp))
+                            Text(web.label, fontSize = 9.5.sp, color = NexTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Web App", fontSize = 8.sp, color = NexCyan)
+                        }
+                        Icon(
+                            Icons.Rounded.PushPin,
+                            contentDescription = "Pin",
+                            tint = if (pinned) NexCyan else NexTextMuted.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(13.dp)
+                                .clickable { onTogglePin(web.id) }
+                        )
+                    }
+                }
+            }
+
+            items(filteredAndroid, key = { it.packageName }) { app ->
+                val pinned = app.packageName in pinnedIds
                 val iconBmp = remember(app.packageName) {
                     app.icon?.let { drawable ->
                         val bmp = createBitmap(64, 64)
@@ -658,12 +846,29 @@ private fun SpatialApplicationsApp(
                 Surface(
                     color = NexSurfaceElevated,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, NexBorder),
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onLaunchApp(app.packageName) }
+                    border = BorderStroke(1.dp, if (pinned) NexPurple else NexBorder),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onLaunchApp(app.packageName) }
                 ) {
-                    Column(modifier = Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        iconBmp?.let { Image(bitmap = it, contentDescription = app.label, modifier = Modifier.size(30.dp)) }
-                        Text(app.label, fontSize = 10.sp, color = NexTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(modifier = Modifier.padding(6.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            iconBmp?.let { Image(bitmap = it, contentDescription = app.label, modifier = Modifier.size(26.dp)) }
+                            Text(app.label, fontSize = 9.5.sp, color = NexTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Icon(
+                            Icons.Rounded.PushPin,
+                            contentDescription = "Pin",
+                            tint = if (pinned) NexPurple else NexTextMuted.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(13.dp)
+                                .clickable { onTogglePin(app.packageName) }
+                        )
                     }
                 }
             }
