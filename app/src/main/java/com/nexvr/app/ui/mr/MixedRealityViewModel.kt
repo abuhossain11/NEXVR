@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -114,16 +115,27 @@ class MixedRealityViewModel(application: Application) : AndroidViewModel(applica
     init {
         observeSettingsAndHands()
         viewModelScope.launch {
-            updateManager.checkOnLaunchIfDue(settingsRepo.settingsFlow)
+            val lastCheck = settingsRepo.settingsFlow.first().lastUpdateCheckMs
+            updateManager.checkForUpdates(
+                manual = false,
+                lastAutoCheckMs = lastCheck,
+                onRecordAutoCheck = { ts -> settingsRepo.setLastUpdateCheckMs(ts) }
+            )
         }
     }
 
     fun checkForUpdatesManually() {
-        viewModelScope.launch { updateManager.checkNow() }
+        viewModelScope.launch {
+            updateManager.checkForUpdates(
+                manual = true,
+                lastAutoCheckMs = 0L,
+                onRecordAutoCheck = { ts -> settingsRepo.setLastUpdateCheckMs(ts) }
+            )
+        }
     }
 
     fun downloadUpdate() {
-        viewModelScope.launch { updateManager.downloadLatestApk() }
+        viewModelScope.launch { updateManager.downloadAndVerifyUpdate() }
     }
 
     fun refreshInstallPermission() {

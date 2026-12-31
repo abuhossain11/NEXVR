@@ -276,7 +276,7 @@ class MainActivity : ComponentActivity() {
 
                         AndroidView(factory = { passthroughView }, modifier = Modifier.fillMaxSize())
 
-                        val onInstallApk = remember {
+                        val onInstallApk: () -> Unit = remember {
                             {
                                 if (!viewModel.updateManager.canRequestPackageInstalls()) {
                                     installPermLauncher.launch(viewModel.createUnknownSourcesPermissionIntent())
